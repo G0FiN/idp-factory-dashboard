@@ -226,6 +226,8 @@ def run(b):
     check('lead time is the median from created to Done', 'Lead time: 7 days' in stats, stats)
     check('build time is the median from In progress to Owner check', 'Build: 3.5 days' in stats)
     check('owner check time is the median from Owner check to Done', 'Owner check: 3 days' in stats)
+    note = page.eval_on_selector_all('#throughput .stat', 'els => els.map(e => e.textContent)')
+    check('BL-051 the Build tile says what it measures: In progress to Ready for release', any('In progress to Ready for release' in s for s in note) and not any('In progress to Owner check' in s for s in note), note)
     page.click('#throughput button.link')
     rows = page.eval_on_selector_all('#throughput table tbody tr', 'rs => rs.map(r => [...r.cells].map(c => c.textContent))')
     check('the table has 8 weeks', len(rows) == 8, rows)
@@ -575,6 +577,14 @@ def run_actions(b):
     ctx.close()
     mock['tokens']['readonly'] = 'read'
 
+
+# BL-051: every file the page loads carries the current version, so a new version never mixes with an old one
+loaded = ['styles.css', 'model.js', 'github.js', 'app.js', 'sw.js']
+index, sw = open('index.html').read(), open('sw.js').read()
+wrong = [f for f in loaded if not open(f).readline().startswith(f'/* factory-dashboard-v{VERSION} */')]
+check('BL-051 every loaded file starts with the current version line', not wrong, wrong)
+check('BL-051 index.html and sw.js ask for the current version of each file',
+      all(f'{f}?v={VERSION}' in index and f'{f}?v={VERSION}' in sw for f in loaded if f != 'sw.js') and f"'factory-dashboard-v{VERSION}'" in sw)
 
 server = serve()
 with sync_playwright() as p:

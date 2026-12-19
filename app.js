@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.3.6 */
+/* factory-dashboard-v1.3.7 */
 (function () {
   'use strict';
 
-  const VERSION = '1.3.6';
+  const VERSION = '1.3.7';
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
@@ -449,7 +449,7 @@
       h('div', { class: 'stats' },
         stat('Done', String(view.items.filter((it) => it.status === 'done').length), 'items in total'),
         stat('Lead time', medianText(t.lead), `median, created to Done, n=${t.lead.n}`),
-        stat('Build', medianText(t.build), `median, In progress to Owner check, n=${t.build.n}`),
+        stat('Build', medianText(t.build), `median, In progress to Ready for release, n=${t.build.n}`),
         stat('Owner check', medianText(t.check), `median, Owner check to Done, n=${t.check.n}`)),
       chart(rows));
   }
