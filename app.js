@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.2.0 */
+/* factory-dashboard-v1.2.1 */
 (function () {
   'use strict';
 
-  const VERSION = '1.2.0';
+  const VERSION = '1.2.1';
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
@@ -60,7 +60,7 @@
     } catch (e) { /* ignore a broken copy */ }
   }
 
-  // ---------- the owner's actions (BL-030): one new file per action in the inbox, applied by the source repository ----------
+  // ---------- the owner's actions (BL-030): one new file per action in the inbox, applied by the next agent run (/work) ----------
   function loadOutbox() {
     try { state.outbox = JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]').filter((a) => a && a.file && a.body); } catch (e) { state.outbox = []; }
   }
@@ -117,9 +117,9 @@
     const mine = state.outbox.find((a) => a.question === qid);
     if (mine) return mine.state === 'queued'
       ? { label: mine.error ? 'Not sent' : 'Waiting for a connection', error: mine.error, action: mine }
-      : { label: 'Sent, being applied' };
+      : { label: 'Sent; the next /work applies it' };
     const names = (state.raw && state.raw.master && state.raw.master.inbox) || [];
-    if (names.some((n) => n.includes(`-${qid}-`))) return { label: 'Sent, being applied' };
+    if (names.some((n) => n.includes(`-${qid}-`))) return { label: 'Sent; the next /work applies it' };
     return null;
   }
 
@@ -331,7 +331,7 @@
     const open = Model.waiting(view.questions, Date.now());
     const failed = ((state.raw.master.backlog || {}).inbox_failed) || [];
     $('count-waiting').textContent = open.length + failed.length ? String(open.length + failed.length) : '';
-    root.replaceChildren(h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, oldest first. Answer here: each answer is saved in the repository and applied within a few minutes.'));
+    root.replaceChildren(h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, oldest first. Answer here: each answer is saved in the repository at once, and the next agent run (/work) applies it to the backlog.'));
     if (failed.length) {
       root.append(h('div', { class: 'failed' }, h('h3', null, 'Could not be applied'),
         h('p', { class: 'muted' }, 'The next agent tells you more and removes these.'),
