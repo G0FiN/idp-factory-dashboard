@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.3.4 */
+/* factory-dashboard-v1.3.5 */
 (function () {
   'use strict';
 
-  const VERSION = '1.3.4';
+  const VERSION = '1.3.5';
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
@@ -323,8 +323,16 @@
       h('span', { class: 'badges' },
         it.stuck ? badge('critical', '⚠ ' + (it.blocked ? 'Blocked' : 'Stuck'), it.stuck) : null,
         ...openBadges(it.open_questions || []),
+        waitsBadge(it, view),
         it.via ? badge('branch', '⎇ ' + it.via.replace(/^claude\//, ''), 'Status from the branch ' + it.via) : null,
         it.priority ? badge('plain', 'P' + it.priority, 'Priority ' + it.priority) : null));
+  }
+
+  // "⛓ waits for BL-014" while a dependency is not done (BL-043); several: a count, the names in the tooltip
+  function waitsBadge(it, view) {
+    const w = Model.waitsFor(it, view.items);
+    if (!w.length) return null;
+    return badge('plain', w.length === 1 ? `⛓ waits for ${w[0]}` : `⛓ waits for ${w.length} items`, 'Waits for ' + w.join(', '));
   }
 
   function renderConveyor(view) {
@@ -501,7 +509,14 @@
     $('details-content').replaceChildren(...[
       h('p', null, badge('plain', Model.STAGE_NAMES[it.stage]), ' ', `status ${it.status}`, it.via ? ` on ${it.via}` : '', it.daysOnStage !== null ? ` · ${days(it.daysOnStage)} on stage` : ''),
       it.stuck ? h('p', null, badge('critical', '⚠ ' + (it.blocked ? 'Blocked' : 'Stuck')), ' ', it.stuck) : null,
-      h('p', { class: 'muted' }, `${plural(it.commits, 'commit')}` + (it.lastCommit ? `, last ${ago(Date.parse(it.lastCommit))}` : '') + (it.branch ? ` · branch ${it.branch}` : '') + ((it.depends_on || []).length ? ` · depends on ${it.depends_on.join(', ')}` : '')),
+      h('p', { class: 'muted' }, `${plural(it.commits, 'commit')}` + (it.lastCommit ? `, last ${ago(Date.parse(it.lastCommit))}` : '') + (it.branch ? ` · branch ${it.branch}` : '')),
+      (it.depends_on || []).length ? h('div', null, h('h3', null, 'Depends on'),
+        h('ul', { class: 'detail-deps' }, it.depends_on.map((d) => {
+          const x = view.items.find((y) => y.id === d);
+          return h('li', null, x
+            ? h('button', { class: 'link item-link', type: 'button', 'data-item': d, onclick: () => openDetails(x, view) }, `${d} ${x.title} · ${Model.STAGE_NAMES[x.stage]}`)
+            : `${d} (not in the backlog)`);
+        }))) : null,
       (it.open_questions || []).length ? h('div', null, h('h3', null, 'Waiting for you'), h('p', { class: 'badges' }, ...openBadges(it.open_questions)),
         h('ul', { class: 'detail-questions' }, it.open_questions.map((id) => {
           const x = q.get(id);
@@ -513,6 +528,8 @@
       h('ul', { class: 'log' }, (it.log || []).map((l) => h('li', null, h('span', { class: 'muted' }, l.date), ' ', l.text))),
       h('p', null, h('a', { href: repoUrl(it.file, it.via), target: '_blank', rel: 'noopener' }, 'Open the item on GitHub'))].filter(Boolean));
     const dlg = $('details');
+    $('details-content').scrollTop = 0;
+    if (dlg.open) return; // a dependency opened from the details replaces them
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
   }
 

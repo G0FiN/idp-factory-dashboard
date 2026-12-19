@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.3.4 */
+/* factory-dashboard-v1.3.5 */
 // Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
 // The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
 (function (root) {
@@ -169,5 +169,10 @@
     };
   }
 
-  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median };
+  // Dependencies of an item that are not done yet (BL-043): it waits for them
+  function waitsFor(it, items) {
+    return (it.depends_on || []).filter((d) => { const x = items.find((y) => y.id === d); return !x || x.status !== 'done'; });
+  }
+
+  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor };
 })(typeof window !== 'undefined' ? window : globalThis);
