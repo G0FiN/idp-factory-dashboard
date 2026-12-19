@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.2.1 */
+/* factory-dashboard-v1.3.0 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.
@@ -80,11 +80,12 @@
   // One action of the owner = one new file in the inbox on master (docs/backlog/inbox/README.md in the source)
   async function sendAction(token, action) {
     const verb = action.type === 'answer' ? 'answered' : action.verdict === 'pass' ? 'passed' : 'did not pass';
-    await client(token).get(`/repos/${REPO}/contents/${INBOX}/${action.file}`, false, 'PUT', {
-      message: `BL-000 Dashboard: ${action.question} ${verb}`,
+    const res = await client(token).get(`/repos/${REPO}/contents/${INBOX}/${action.file}`, false, 'PUT', {
+      message: action.type === 'idea' ? 'BL-000 Dashboard: new idea' : `BL-000 Dashboard: ${action.question} ${verb}`,
       content: base64(JSON.stringify(action.body, null, 1) + '\n'),
       branch: BASE
     });
+    return res && res.commit ? res.commit.sha : null;
   }
 
   // cache: what the previous load returned ({ master, branches }), so unchanged branches cost nothing

@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.2.1 */
+/* factory-dashboard-v1.3.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.2.1';
+  const VERSION = '1.3.0';
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
@@ -69,11 +69,12 @@
   function act(q, type, verdict, text) {
     const at = new Date();
     const rand = Array.from(crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, '0')).join('');
-    const file = `${at.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')}-${q.id}-${rand}.json`;
-    const body = { schema: 1, type, question: q.id };
+    const idea = type === 'idea';
+    const file = `${at.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')}-${idea ? 'IDEA' : q.id}-${rand}.json`;
+    const body = idea ? { schema: 1, type } : { schema: 1, type, question: q.id };
     if (verdict) body.verdict = verdict;
     Object.assign(body, { text: text || '', at: at.toISOString(), device: 'dashboard ' + VERSION });
-    state.outbox.push({ file, question: q.id, type, verdict, body, state: 'queued', error: null });
+    state.outbox.push({ file, question: idea ? null : q.id, type, verdict, body, state: 'queued', error: null });
     drafts.delete(q.id);
     saveOutbox();
     updateControls();
@@ -86,8 +87,8 @@
     try {
       for (const a of state.outbox.filter((x) => x.state === 'queued')) {
         try {
-          await GitHub.sendAction(state.token, a);
-          Object.assign(a, { state: 'sent', sentAt: Date.now(), error: null });
+          const sha = await GitHub.sendAction(state.token, a);
+          Object.assign(a, { state: 'sent', sentAt: Date.now(), commitSha: sha, error: null });
         } catch (e) {
           if (e instanceof GitHub.AuthError) { a.error = e.message; break; }
           if (e.offline) { a.error = null; break; }
@@ -108,8 +109,11 @@
     const open = new Set((b.questions || []).filter((x) => x.status === 'open').map((x) => x.id));
     const failed = new Set((b.inbox_failed || []).map((f) => f.file.split('/').pop()));
     const before = state.outbox.length;
+    // An idea is filed once master has its commit and the file has left the inbox (an agent run took it)
+    const m = state.raw.master;
+    const filed = (a) => (m.commits || []).some((c) => c.sha === a.commitSha) && !(m.inbox || []).includes(a.file);
     state.outbox = state.outbox.filter((a) => a.state === 'queued' ||
-      (open.has(a.question) && !failed.has(a.file) && Date.now() - a.sentAt < SENT_KEEP_MS));
+      (a.type === 'idea' ? !filed(a) && !failed.has(a.file) : open.has(a.question) && !failed.has(a.file)) && Date.now() - a.sentAt < SENT_KEEP_MS);
     if (state.outbox.length !== before) saveOutbox();
   }
 
@@ -182,6 +186,38 @@
       const q = questions.get(el.dataset.q);
       if (q) el.replaceWith(controls(q));
     }
+    const box = document.getElementById('ideas');
+    if (box) box.replaceWith(ideasBox());
+  }
+
+  // ---------- ideas (BL-027): a new inbox file; the next /work turns it into an item ----------
+  const IDEA = { id: 'IDEA' };
+  function ideasBox() {
+    const box = h('section', { id: 'ideas', class: 'ideas' });
+    const draft = drafts.get(IDEA.id);
+    if (draft) {
+      box.append(h('h3', null, 'New idea'), textForm(IDEA, 'idea', 'Idea', 'Your idea, in your own words. It is saved as you write it.', (t) => act(IDEA, 'idea', null, t)));
+    } else {
+      box.append(h('button', { type: 'button', class: 'primary add-idea', onclick: () => { drafts.set(IDEA.id, { mode: 'idea', text: '' }); updateControls(); const t = document.querySelector('#ideas textarea'); if (t) t.focus(); } }, '+ Add idea'));
+    }
+    const rows = [];
+    for (const a of state.outbox.filter((x) => x.type === 'idea')) {
+      const label = a.state === 'sent' ? 'Sent; the next /work files it' : a.error ? 'Not sent' : 'Waiting for a connection';
+      const row = h('li', { 'data-file': a.file }, badge(a.error ? 'critical' : 'pending', label), ' ', a.body.text);
+      if (a.error) {
+        const retry = h('button', { type: 'button' }, 'Send again');
+        retry.addEventListener('click', () => { a.error = null; saveOutbox(); flush(); });
+        row.append(h('div', { class: 'q-actions' }, h('span', { class: 'form-error' }, a.error), retry));
+      }
+      rows.push(row);
+    }
+    const mine = new Set(state.outbox.map((a) => a.file));
+    const others = ((state.raw && state.raw.master && state.raw.master.inbox) || []).filter((n) => n.includes('-IDEA-') && !mine.has(n));
+    if (others.length) rows.push(h('li', null, badge('pending', 'Sent'), ` ${plural(others.length, 'idea')} from another device, waiting for /work`));
+    const filed = ((state.raw && state.raw.master && state.raw.master.backlog) || {}).ideas || [];
+    for (const r of filed) rows.push(h('li', null, badge('plain', 'Filed ' + r.date), ' ', r.text, h('span', { class: 'muted' }, ' · the next /work makes it an item')));
+    if (rows.length) box.append(h('ul', { class: 'idea-list' }, rows));
+    return box;
   }
 
   // ---------- screens ----------
@@ -332,6 +368,7 @@
     const failed = ((state.raw.master.backlog || {}).inbox_failed) || [];
     $('count-waiting').textContent = open.length + failed.length ? String(open.length + failed.length) : '';
     root.replaceChildren(h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, oldest first. Answer here: each answer is saved in the repository at once, and the next agent run (/work) applies it to the backlog.'));
+    root.append(ideasBox());
     if (failed.length) {
       root.append(h('div', { class: 'failed' }, h('h3', null, 'Could not be applied'),
         h('p', { class: 'muted' }, 'The next agent tells you more and removes these.'),

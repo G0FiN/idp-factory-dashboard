@@ -145,3 +145,13 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .detail-questions li { margin-bottom: 10px; }
 .failed { background: var(--critical-soft); border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; }
 .failed h3 { margin: 0 0 4px; color: var(--critical); }
+
+/* Ideas (BL-027) */
+.ideas { background: var(--surface); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; display: grid; gap: 8px; }
+.ideas h3 { margin: 0; font-size: .95rem; }
+.ideas .add-idea { justify-self: start; }
+.idea-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.idea-list li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.q-buttons button { min-height: 40px; padding: 6px 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--raised); font-weight: 600; }
+.q-buttons button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.q-buttons button:disabled { opacity: .5; cursor: default; }

@@ -117,7 +117,7 @@ def answer(route):
         body = json.loads(req.post_data)
         mock['puts'].append({'name': path.rsplit('/', 1)[1], 'message': body['message'], 'branch': body['branch'],
                              'file': json.loads(base64.b64decode(body['content']).decode('utf-8'))})
-        return send(201, {'content': {'name': path.rsplit('/', 1)[1]}})
+        return send(201, {'content': {'name': path.rsplit('/', 1)[1]}, 'commit': {'sha': 'c%d' % len(mock['puts'])}})
     if path == base + '/contents/docs/backlog/backlog.json':
         data = repo['contents'].get(qs['ref'][0])
         if data is None: return send(404, {'message': 'Not Found'})
@@ -375,7 +375,7 @@ def run_actions(b):
     put = mock['puts'][-1] if mock['puts'] else {}
     check('a passed check is one new file in the inbox on master', len(mock['puts']) == 1 and re.fullmatch(r'\d{8}T\d{6}Z-Q-002-[0-9a-f]{6}\.json', put.get('name', '')) and put['branch'] == 'master', put)
     f = put.get('file', {})
-    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.2.1', f)
+    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.3.0', f)
     check('the commit is named BL-000, so it is not an iteration', put.get('message') == 'BL-000 Dashboard: Q-002 passed', put.get('message'))
     check('after sending it says it is being applied', 'Sent; the next /work applies it' in buttons(page, 'Q-002').inner_text() and buttons(page, 'Q-002').locator('button').count() == 0)
 
@@ -429,6 +429,26 @@ def run_actions(b):
     left = page.evaluate("JSON.parse(localStorage.getItem('idp_factory_dashboard_outbox_v1') || '[]').map(a => a.question)")
     check('the device forgets actions once they are applied', left == [], left)
 
+    # Ideas (BL-027): one text, a new inbox file; listed until an agent run files it and turns it into an item
+    page.click('#ideas .add-idea')
+    send = page.locator('#ideas button', has_text='Send')
+    check('an idea cannot be sent empty', send.is_disabled())
+    page.fill('#ideas textarea', 'Темна тема | для ночі\nі більший шрифт')
+    page.click('#ideas button:has-text("Send")')
+    page.wait_for_function("document.querySelector('#ideas').textContent.includes('Sent; the next /work files it')")
+    put = mock['puts'][-1]
+    check('an idea is a new file in the inbox, word for word', re.fullmatch(r'\d{8}T\d{6}Z-IDEA-[0-9a-f]{6}\.json', put['name']) and put['file'] == {**put['file'], 'schema': 1, 'type': 'idea', 'text': 'Темна тема | для ночі\nі більший шрифт'} and 'question' not in put['file'] and put['message'] == 'BL-000 Dashboard: new idea', put)
+    check('the idea is listed as sent, with its text', 'Темна тема | для ночі' in page.inner_text('#ideas') and page.locator('#ideas textarea').count() == 0)
+    # The agent run took the file and filed the idea in INTAKE.md
+    filed = copy.deepcopy(repo['contents']['m8']); filed['ideas'] = [{'date': '2026-12-19', 'text': 'Темна тема | для ночі\nі більший шрифт', 'item': '-', 'result': 'to process'}]
+    repo['branches']['master'] = 'm9'
+    repo['commits']['m9'] = [commit('m9', '2026-12-19T12:05:00Z', 'BL-000 Inbox: 1 idea filed'), commit('c%d' % len(mock['puts']), '2026-12-19T12:02:00Z', 'BL-000 Dashboard: new idea')] + repo['commits']['m8']
+    repo['contents']['m9'] = filed; repo['inbox']['m9'] = ['20261219T120500Z-IDEA-0a0b0c.json']
+    page.click('#refresh'); page.wait_for_function("document.querySelector('#ideas').textContent.includes('Filed')")
+    text = page.inner_text('#ideas')
+    check('a filed idea is shown until it becomes an item, and the device forgets its copy', 'Filed 2026-12-19' in text and 'Sent; the next' not in text, text)
+    check('an idea sent from another device is counted', '1 idea from another device' in text, text)
+    check('ideas are not counted as open points', page.inner_text('#count-waiting') == '3', page.inner_text('#count-waiting'))
     ctx.close()
 
     # Read-only token
