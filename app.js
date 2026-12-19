@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.3.3 */
+/* factory-dashboard-v1.3.4 */
 (function () {
   'use strict';
 
-  const VERSION = '1.3.3';
+  const VERSION = '1.3.4';
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
@@ -127,6 +127,19 @@
     return null;
   }
 
+  // Open points of an item split into those that still need the owner and those he has answered (BL-042).
+  // Answered: sent from this device (or waiting for a connection), or already in the inbox on master
+  function splitOpen(ids) {
+    const sent = ids.filter((id) => { const p = pendingFor(id); return p && !p.error; });
+    return { open: ids.filter((id) => !sent.includes(id)), sent };
+  }
+  function openBadges(ids) {
+    const { open, sent } = splitOpen(ids);
+    if (!ids.length) return [];
+    if (!open.length) return [badge('pending', '✓ All answered, waiting for /refine')];
+    return [badge('warning', '? ' + plural(open.length, 'open point')), sent.length ? badge('pending', `✓ ${sent.length} sent`) : null];
+  }
+
   // A button that needs a second tap, so a stray tap never passes a check
   function confirmButton(label, confirmLabel, onConfirm) {
     let armed = 0;
@@ -188,6 +201,21 @@
     }
     const box = document.getElementById('ideas');
     if (box) box.replaceWith(ideasBox());
+    // The cards and the tab count follow what was sent (BL-042)
+    if (!state.raw) return;
+    const view = data();
+    for (const el of document.querySelectorAll('#conveyor .card[data-id]')) {
+      const it = view.items.find((x) => x.id === el.dataset.id);
+      if (it) el.replaceWith(card(it, view));
+    }
+    countWaiting(view);
+  }
+
+  // The tab counts what still needs the owner: answered points no longer count (BL-042)
+  function countWaiting(view) {
+    const failed = ((state.raw.master.backlog || {}).inbox_failed) || [];
+    const needed = splitOpen(Model.waiting(view.questions, Date.now()).map((q) => q.id)).open.length + failed.length;
+    $('count-waiting').textContent = needed ? String(needed) : '';
   }
 
   // ---------- ideas (BL-027): a new inbox file; the next /refine turns it into an item ----------
@@ -288,14 +316,13 @@
     const meta = [];
     if (it.daysOnStage !== null) meta.push(days(it.daysOnStage) + ' on stage');
     meta.push(plural(it.commits, 'commit'));
-    const open = it.open_questions || [];
     return h('button', { class: 'card' + (it.stuck ? ' is-stuck' : ''), type: 'button', 'data-id': it.id, onclick: () => openDetails(it, view) },
       h('span', { class: 'card-id' }, it.id),
       h('span', { class: 'card-title' }, it.title),
       h('span', { class: 'card-meta' }, meta.join(' · ')),
       h('span', { class: 'badges' },
         it.stuck ? badge('critical', '⚠ ' + (it.blocked ? 'Blocked' : 'Stuck'), it.stuck) : null,
-        open.length ? badge('warning', '? ' + plural(open.length, 'open point')) : null,
+        ...openBadges(it.open_questions || []),
         it.via ? badge('branch', '⎇ ' + it.via.replace(/^claude\//, ''), 'Status from the branch ' + it.via) : null,
         it.priority ? badge('plain', 'P' + it.priority, 'Priority ' + it.priority) : null));
   }
@@ -367,7 +394,7 @@
     const root = $('waiting');
     const open = Model.waiting(view.questions, Date.now());
     const failed = ((state.raw.master.backlog || {}).inbox_failed) || [];
-    $('count-waiting').textContent = open.length + failed.length ? String(open.length + failed.length) : '';
+    countWaiting(view);
     root.replaceChildren(h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, oldest first. Answer here: each answer is saved in the repository at once, and the next /refine applies it to the backlog.'));
     root.append(ideasBox());
     if (failed.length) {
@@ -475,7 +502,7 @@
       h('p', null, badge('plain', Model.STAGE_NAMES[it.stage]), ' ', `status ${it.status}`, it.via ? ` on ${it.via}` : '', it.daysOnStage !== null ? ` · ${days(it.daysOnStage)} on stage` : ''),
       it.stuck ? h('p', null, badge('critical', '⚠ ' + (it.blocked ? 'Blocked' : 'Stuck')), ' ', it.stuck) : null,
       h('p', { class: 'muted' }, `${plural(it.commits, 'commit')}` + (it.lastCommit ? `, last ${ago(Date.parse(it.lastCommit))}` : '') + (it.branch ? ` · branch ${it.branch}` : '') + ((it.depends_on || []).length ? ` · depends on ${it.depends_on.join(', ')}` : '')),
-      (it.open_questions || []).length ? h('div', null, h('h3', null, 'Waiting for you'),
+      (it.open_questions || []).length ? h('div', null, h('h3', null, 'Waiting for you'), h('p', { class: 'badges' }, ...openBadges(it.open_questions)),
         h('ul', { class: 'detail-questions' }, it.open_questions.map((id) => {
           const x = q.get(id);
           if (x) questions.set(id, x);

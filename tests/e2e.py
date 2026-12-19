@@ -398,9 +398,12 @@ def run_actions(b):
     put = mock['puts'][-1] if mock['puts'] else {}
     check('a passed check is one new file in the inbox on master', len(mock['puts']) == 1 and re.fullmatch(r'\d{8}T\d{6}Z-Q-002-[0-9a-f]{6}\.json', put.get('name', '')) and put['branch'] == 'master', put)
     f = put.get('file', {})
-    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.3.3', f)
+    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.3.4', f)
     check('the commit is named BL-000, so it is not an iteration', put.get('message') == 'BL-000 Dashboard: Q-002 passed', put.get('message'))
     check('after sending it says it is being applied', 'Sent; the next /refine applies it' in buttons(page, 'Q-002').inner_text() and buttons(page, 'Q-002').locator('button').count() == 0)
+    badges = lambda pg, iid: pg.locator(f'#conveyor .card[data-id="{iid}"] .badges').text_content()
+    t = badges(page, 'BL-002')
+    check('BL-042 with one of two points answered the card counts only the open one, next to the sent one', '? 1 open point' in t and '✓ 1 sent' in t, t)
 
     # Feedback needs words; a half-typed answer survives a refresh
     buttons(page, 'Q-010').locator('button', has_text='Feedback').click()
@@ -414,6 +417,15 @@ def run_actions(b):
     page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-010\"]').textContent.includes('Sent')")
     f = mock['puts'][-1]['file']
     check('feedback is sent word for word, in any language', f['verdict'] == 'fail' and f['text'] == 'Кнопка «Оновити» не з\'являється' and mock['puts'][-1]['message'] == 'BL-000 Dashboard: Q-010 did not pass', f)
+    t = badges(page, 'BL-002')
+    check('BL-042 with every point answered the card has no yellow badge, only All answered', t == '✓ All answered, waiting for /refine', t)
+    still = page.eval_on_selector_all('#waiting .questions .q-actions', "els => els.filter(e => !e.textContent.includes('Sent')).length")
+    check('BL-042 answered points no longer count on the tab', page.inner_text('#count-waiting') == str(still) and still == 2, (page.inner_text('#count-waiting'), still))
+    mock['repo']['inbox']['m7'] = mock['repo']['inbox']['m7'] + [x['name'] for x in mock['puts']]
+    ctx2, page2, _ = open_page(b, token='good')
+    t = badges(page2, 'BL-002')
+    check('BL-042 on another device the answers in the inbox count as sent', t == '✓ All answered, waiting for /refine', t)
+    ctx2.close()
 
     # Answer
     buttons(page, 'Q-006').locator('button', has_text='Answer').click()
@@ -440,6 +452,7 @@ def run_actions(b):
     applied = copy.deepcopy(repo['contents']['m7'])
     for x in applied['questions']:
         if x['id'] in ('Q-002', 'Q-010', 'Q-006'): x['status'] = 'answered'
+    next(i for i in applied['items'] if i['id'] == 'BL-002')['open_questions'] = []
     applied['inbox_failed'] = [{'file': 'docs/backlog/inbox/failed/' + mock['puts'][3]['name'], 'question': 'Q-012', 'type': 'answer', 'text': 'Done.', 'error': 'Q-012 is already answered'}]
     repo['branches']['master'] = 'm8'
     repo['commits']['m8'] = [commit('m8', '2026-12-19T12:01:00Z', 'BL-000 Inbox: Q-002 passed')] + repo['commits']['m7']
@@ -448,6 +461,8 @@ def run_actions(b):
     page.click('#refresh'); page.wait_for_function("!document.querySelector('#waiting').textContent.includes('Q-010')")
     text = page.inner_text('#waiting')
     check('applied answers leave the list', 'Q-002' not in text.split('Could not be applied')[-1] and 'Q-006' not in text)
+    t = badges(page, 'BL-002')
+    check('BL-042 once /refine applied the answers the grey badge is gone', 'sent' not in t and 'answered' not in t and 'open point' not in t, t)
     check('an action that could not be applied is shown with the reason', 'Could not be applied' in text and 'Q-012 is already answered' in text, text[:400])
     left = page.evaluate("JSON.parse(localStorage.getItem('idp_factory_dashboard_outbox_v1') || '[]').map(a => a.question)")
     check('the device forgets actions once they are applied', left == [], left)
