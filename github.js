@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.3.2 */
+/* factory-dashboard-v1.3.6 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.

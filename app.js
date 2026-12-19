@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.3.5 */
+/* factory-dashboard-v1.3.6 */
 (function () {
   'use strict';
 
-  const VERSION = '1.3.5';
+  const VERSION = '1.3.6';
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
@@ -323,16 +323,20 @@
       h('span', { class: 'badges' },
         it.stuck ? badge('critical', '⚠ ' + (it.blocked ? 'Blocked' : 'Stuck'), it.stuck) : null,
         ...openBadges(it.open_questions || []),
-        waitsBadge(it, view),
+        ...waitsBadge(it, view),
         it.via ? badge('branch', '⎇ ' + it.via.replace(/^claude\//, ''), 'Status from the branch ' + it.via) : null,
         it.priority ? badge('plain', 'P' + it.priority, 'Priority ' + it.priority) : null));
   }
 
-  // "⛓ waits for BL-014" while a dependency is not done (BL-043); several: a count, the names in the tooltip
+  // "⛓ waits for BL-014" while a dependency is not built (BL-043, BL-050: the rule /work uses); several: a count, the names
+  // in the tooltip. A dependency that is built but not done yet: a grey "after BL-014", the item itself can be built.
   function waitsBadge(it, view) {
-    const w = Model.waitsFor(it, view.items);
-    if (!w.length) return null;
-    return badge('plain', w.length === 1 ? `⛓ waits for ${w[0]}` : `⛓ waits for ${w.length} items`, 'Waits for ' + w.join(', '));
+    const w = Model.waitsFor(it, view.items), a = Model.after(it, view.items);
+    const text = (list) => (list.length === 1 ? list[0] : `${list.length} items`);
+    return [
+      w.length ? badge('plain', `⛓ waits for ${text(w)}`, 'Waits for ' + w.join(', ')) : null,
+      a.length ? badge('pending', `after ${text(a)}`, `Can be built; ${a.join(', ')} ${a.length === 1 ? 'is' : 'are'} built and waits for your check`) : null
+    ];
   }
 
   function renderConveyor(view) {
