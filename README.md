@@ -15,8 +15,11 @@ No server. The browser reads `docs/backlog/backlog.json` (written by `scripts/ba
 
 The rules that make the data right (stages, log lines, one commit = one iteration, `blocked`) are in idp-tracker-source: `docs/backlog/RULES.md`. Decisions: backlog items BL-025 (this dashboard), BL-027 (adding ideas), BL-028 (private code), and ADR-004.
 
+## Answering from the dashboard
+In **Waiting for you** and in an item's details every open point has buttons: a check has **OK** (tap twice) and **Feedback** (your words, sent as they are); a question has **Answer**; an action has **Done** and **Answer**. Each tap adds one new file to `docs/backlog/inbox/` on `master` of the source repository, so two devices never conflict; the source applies it within a few minutes (its `scripts/inbox.py` and the workflow *Apply the dashboard inbox*). Until then the point says *Sent, being applied*. Offline, the action waits on the device and is sent when the connection is back. An action the source could not apply is listed under *Could not be applied* with the reason.
+
 ## Token
-The source repository is private, so the dashboard asks for your own fine-grained token: only `idp-tracker-source`, **Contents: Read and write** (write is for adding ideas, BL-027), with an expiry date. It is stored in this browser's local storage and sent only to `api.github.com` (a Content-Security-Policy allows nothing else). **Settings, Forget token** removes it and the saved data; revoke it on GitHub to stop it everywhere.
+The source repository is private, so the dashboard asks for your own fine-grained token: only `idp-tracker-source`, **Contents: Read and write** (write is for your answers and checks, BL-030, and later ideas, BL-027), with an expiry date. It is stored in this browser's local storage and sent only to `api.github.com` (a Content-Security-Policy allows nothing else). **Settings, Forget token** removes it and the saved data; revoke it on GitHub to stop it everywhere.
 
 Note: GitHub Pages sites of one account share the origin `g0fin.github.io`, so other Pages sites of this account (IDP Tracker itself) could read the token from local storage. All of them are your own code.
 

@@ -1,18 +1,22 @@
-/* factory-dashboard-v1.0.1 */
+/* factory-dashboard-v1.1.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.0.1';
+  const VERSION = '1.1.0';
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
+  const OUTBOX_KEY = 'idp_factory_dashboard_outbox_v1';
+  const SENT_KEEP_MS = 24 * 3600 * 1000;
   const REFRESH_MS = 60000;
   const TABS = ['conveyor', 'agents', 'stuck', 'waiting', 'throughput'];
   const KIND = { question: 'Question', decision: 'Decision', action: 'Action', verify: 'Check' };
   const { Model, GitHub } = window;
 
   const $ = (id) => document.getElementById(id);
-  const state = { token: null, raw: null, savedAt: null, loading: false, error: null, offline: false, lastTry: 0 };
+  const state = { token: null, raw: null, savedAt: null, loading: false, error: null, offline: false, lastTry: 0, outbox: [], sending: false };
+  const drafts = new Map(); // question id -> { mode, text }: half-typed answers survive a refresh
+  const questions = new Map(); // question id -> the question as last rendered
 
   // Every text from the repository goes in as text, never as HTML
   function h(tag, props, ...children) {
@@ -54,6 +58,130 @@
       const d = JSON.parse(localStorage.getItem(DATA_KEY) || 'null');
       if (d && d.raw) { state.raw = d.raw; state.savedAt = d.savedAt; }
     } catch (e) { /* ignore a broken copy */ }
+  }
+
+  // ---------- the owner's actions (BL-030): one new file per action in the inbox, applied by the source repository ----------
+  function loadOutbox() {
+    try { state.outbox = JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]').filter((a) => a && a.file && a.body); } catch (e) { state.outbox = []; }
+  }
+  function saveOutbox() { localStorage.setItem(OUTBOX_KEY, JSON.stringify(state.outbox)); }
+
+  function act(q, type, verdict, text) {
+    const at = new Date();
+    const rand = Array.from(crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, '0')).join('');
+    const file = `${at.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')}-${q.id}-${rand}.json`;
+    const body = { schema: 1, type, question: q.id };
+    if (verdict) body.verdict = verdict;
+    Object.assign(body, { text: text || '', at: at.toISOString(), device: 'dashboard ' + VERSION });
+    state.outbox.push({ file, question: q.id, type, verdict, body, state: 'queued', error: null });
+    drafts.delete(q.id);
+    saveOutbox();
+    updateControls();
+    flush();
+  }
+
+  async function flush() {
+    if (state.sending || !state.token) return;
+    state.sending = true;
+    try {
+      for (const a of state.outbox.filter((x) => x.state === 'queued')) {
+        try {
+          await GitHub.sendAction(state.token, a);
+          Object.assign(a, { state: 'sent', sentAt: Date.now(), error: null });
+        } catch (e) {
+          if (e instanceof GitHub.AuthError) { a.error = e.message; break; }
+          if (e.offline) { a.error = null; break; }
+          a.error = e.message;
+          break;
+        } finally { saveOutbox(); }
+      }
+    } finally {
+      state.sending = false;
+      updateControls();
+    }
+  }
+
+  // A sent action is done once master shows the question answered, or the source could not apply it
+  function pruneOutbox() {
+    const b = state.raw && state.raw.master && state.raw.master.backlog;
+    if (!b) return;
+    const open = new Set((b.questions || []).filter((x) => x.status === 'open').map((x) => x.id));
+    const failed = new Set((b.inbox_failed || []).map((f) => f.file.split('/').pop()));
+    const before = state.outbox.length;
+    state.outbox = state.outbox.filter((a) => a.state === 'queued' ||
+      (open.has(a.question) && !failed.has(a.file) && Date.now() - a.sentAt < SENT_KEEP_MS));
+    if (state.outbox.length !== before) saveOutbox();
+  }
+
+  function pendingFor(qid) {
+    const mine = state.outbox.find((a) => a.question === qid);
+    if (mine) return mine.state === 'queued'
+      ? { label: mine.error ? 'Not sent' : 'Waiting for a connection', error: mine.error, action: mine }
+      : { label: 'Sent, being applied' };
+    const names = (state.raw && state.raw.master && state.raw.master.inbox) || [];
+    if (names.some((n) => n.includes(`-${qid}-`))) return { label: 'Sent, being applied' };
+    return null;
+  }
+
+  // A button that needs a second tap, so a stray tap never passes a check
+  function confirmButton(label, confirmLabel, onConfirm) {
+    let armed = 0;
+    const b = h('button', { type: 'button', class: 'act-ok' }, label);
+    b.addEventListener('click', () => {
+      if (armed) { clearTimeout(armed); onConfirm(); return; }
+      b.textContent = confirmLabel; b.classList.add('armed');
+      armed = setTimeout(() => { armed = 0; b.textContent = label; b.classList.remove('armed'); }, 4000);
+    });
+    return b;
+  }
+
+  function textForm(q, mode, label, placeholder, onSend) {
+    const draft = drafts.get(q.id) || { mode, text: '' };
+    const area = h('textarea', { rows: 3, placeholder, 'aria-label': `${label} for ${q.id}` });
+    area.value = draft.text;
+    const send = h('button', { type: 'button', class: 'primary' }, 'Send');
+    const sync = () => { drafts.set(q.id, { mode, text: area.value }); send.disabled = !area.value.trim(); };
+    area.addEventListener('input', sync); sync();
+    send.addEventListener('click', () => { if (area.value.trim()) onSend(area.value.trim()); });
+    const cancel = h('button', { type: 'button' }, 'Cancel');
+    cancel.addEventListener('click', () => { drafts.delete(q.id); updateControls(); });
+    return h('div', { class: 'q-form' }, area, h('div', { class: 'q-buttons' }, send, cancel));
+  }
+
+  function controls(q) {
+    const box = h('div', { class: 'q-actions', 'data-q': q.id });
+    const p = pendingFor(q.id);
+    if (p) {
+      box.append(badge(p.error ? 'critical' : 'pending', p.label));
+      if (p.error) {
+        const retry = h('button', { type: 'button' }, 'Send again');
+        retry.addEventListener('click', () => { p.action.error = null; saveOutbox(); flush(); });
+        box.append(h('span', { class: 'form-error' }, p.error), retry);
+      }
+      return box;
+    }
+    const draft = drafts.get(q.id);
+    const open = (mode) => { drafts.set(q.id, { mode, text: '' }); updateControls(); };
+    if (q.kind === 'verify') {
+      if (draft) box.append(textForm(q, 'fail', 'Feedback', 'What did not work? Your words go into the item as they are.', (t) => act(q, 'check', 'fail', t)));
+      else box.append(confirmButton('OK', 'Tap again: it works', () => act(q, 'check', 'pass', '')),
+        h('button', { type: 'button', onclick: () => open('fail') }, 'Feedback'));
+    } else {
+      if (draft) box.append(textForm(q, 'answer', 'Answer', 'Your answer, in your own words.', (t) => act(q, 'answer', null, t)));
+      else {
+        if (q.kind === 'action') box.append(confirmButton('Done', 'Tap again: done', () => act(q, 'answer', null, 'Done.')));
+        box.append(h('button', { type: 'button', onclick: () => open('answer') }, 'Answer'));
+      }
+    }
+    return box;
+  }
+
+  // Redraws every set of buttons in place (the Waiting tab and an open item)
+  function updateControls() {
+    for (const el of document.querySelectorAll('.q-actions[data-q]')) {
+      const q = questions.get(el.dataset.q);
+      if (q) el.replaceWith(controls(q));
+    }
   }
 
   // ---------- screens ----------
@@ -110,7 +238,8 @@
     renderConveyor(view);
     renderAgents(view);
     renderStuck(view);
-    renderWaiting(view);
+    const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#waiting textarea');
+    if (!typing) renderWaiting(view);
     renderThroughput(view);
   }
 
@@ -193,17 +322,25 @@
   function renderWaiting(view) {
     const root = $('waiting');
     const open = Model.waiting(view.questions, Date.now());
-    $('count-waiting').textContent = open.length ? String(open.length) : '';
-    root.replaceChildren(h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, oldest first.'));
+    const failed = ((state.raw.master.backlog || {}).inbox_failed) || [];
+    $('count-waiting').textContent = open.length + failed.length ? String(open.length + failed.length) : '';
+    root.replaceChildren(h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, oldest first. Answer here: each answer is saved in the repository and applied within a few minutes.'));
+    if (failed.length) {
+      root.append(h('div', { class: 'failed' }, h('h3', null, 'Could not be applied'),
+        h('p', { class: 'muted' }, 'The next agent tells you more and removes these.'),
+        h('ul', null, failed.map((f) => h('li', null, h('strong', null, f.question || '?'), ' ', f.text ? `"${f.text}": ` : '', f.error || '')))));
+    }
     if (!open.length) { root.append(emptyNote('Nothing is waiting for you.')); return; }
     const list = h('ol', { class: 'questions' });
     for (const q of open) {
+      questions.set(q.id, q);
       list.append(h('li', null,
         h('div', { class: 'q-head' },
           h('a', { href: repoUrl('docs/backlog/QUESTIONS.md') + '#' + q.id.toLowerCase(), target: '_blank', rel: 'noopener' }, q.id),
           badge('plain', KIND[q.kind] || q.kind), h('span', { class: 'muted' }, q.item),
           h('span', { class: 'muted age' }, q.ageDays === null ? '' : q.ageDays === 0 ? 'asked today' : `asked ${days(q.ageDays)} ago`)),
-        h('p', null, q.title)));
+        h('p', null, q.title),
+        controls(q)));
     }
     root.append(list);
   }
@@ -282,15 +419,19 @@
   function openDetails(it, view) {
     const q = new Map(view.questions.map((x) => [x.id, x]));
     $('details-title').textContent = `${it.id} ${it.title}`;
-    $('details-content').replaceChildren(
+    $('details-content').replaceChildren(...[
       h('p', null, badge('plain', Model.STAGE_NAMES[it.stage]), ' ', `status ${it.status}`, it.via ? ` on ${it.via}` : '', it.daysOnStage !== null ? ` · ${days(it.daysOnStage)} on stage` : ''),
       it.stuck ? h('p', null, badge('critical', '⚠ ' + (it.blocked ? 'Blocked' : 'Stuck')), ' ', it.stuck) : null,
       h('p', { class: 'muted' }, `${plural(it.commits, 'commit')}` + (it.lastCommit ? `, last ${ago(Date.parse(it.lastCommit))}` : '') + (it.branch ? ` · branch ${it.branch}` : '') + ((it.depends_on || []).length ? ` · depends on ${it.depends_on.join(', ')}` : '')),
       (it.open_questions || []).length ? h('div', null, h('h3', null, 'Waiting for you'),
-        h('ul', null, it.open_questions.map((id) => h('li', null, `${id}: ${(q.get(id) || {}).title || ''}`)))) : null,
+        h('ul', { class: 'detail-questions' }, it.open_questions.map((id) => {
+          const x = q.get(id);
+          if (x) questions.set(id, x);
+          return h('li', null, `${id}: ${(x || {}).title || ''}`, x && x.status === 'open' ? controls(x) : null);
+        }))) : null,
       h('h3', null, 'Log'),
       h('ul', { class: 'log' }, (it.log || []).map((l) => h('li', null, h('span', { class: 'muted' }, l.date), ' ', l.text))),
-      h('p', null, h('a', { href: repoUrl(it.file, it.via), target: '_blank', rel: 'noopener' }, 'Open the item on GitHub')));
+      h('p', null, h('a', { href: repoUrl(it.file, it.via), target: '_blank', rel: 'noopener' }, 'Open the item on GitHub'))].filter(Boolean));
     const dlg = $('details');
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
   }
@@ -303,6 +444,7 @@
       state.raw = await GitHub.load(state.token, state.raw);
       state.savedAt = Date.now(); state.error = null; state.offline = false;
       save();
+      pruneOutbox();
       if (!$('token-view').hidden) showTab(currentTab());
       render();
     } catch (e) {
@@ -317,6 +459,7 @@
     } finally {
       state.loading = false; renderStatus();
     }
+    if (state.outbox.some((a) => a.state === 'queued' && !a.error)) flush();
   }
 
   async function submitToken(ev) {
@@ -343,6 +486,8 @@
   function forget() {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(DATA_KEY);
+    localStorage.removeItem(OUTBOX_KEY);
+    state.outbox = []; drafts.clear();
     Object.assign(state, { token: null, raw: null, savedAt: null, error: null, offline: false });
     for (const t of TABS) $(t).replaceChildren();
     showTokenView('The token was removed from this device.');
@@ -369,8 +514,10 @@
     let resized = 0;
     window.addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (state.raw && !$('throughput').hidden) renderThroughput(data()); }, 200); });
 
+    window.addEventListener('online', () => flush());
     state.token = localStorage.getItem(TOKEN_KEY);
     if (!state.token) { showTokenView(); return; }
+    loadOutbox();
     restore();
     showTab(currentTab());
     render();

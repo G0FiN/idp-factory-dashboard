@@ -2,7 +2,7 @@
 Run from the repository root:  pip install playwright && playwright install chromium && python3 tests/e2e.py
 The dashboard is served from this folder; every request to api.github.com is answered by the mock below.
 """
-import copy, functools, http.server, json, os, re, sys, threading
+import base64, copy, functools, http.server, json, os, re, sys, threading
 from urllib.parse import urlparse, parse_qs
 from playwright.sync_api import sync_playwright
 
@@ -84,7 +84,7 @@ def initial_repo():
         'contents': {'m6': MASTER_BACKLOG, 'x2': agent_backlog(), 's1': stale_backlog(), 'm3': MASTER_BACKLOG},
     }
 
-mock = {'repo': initial_repo(), 'tokens': {'good': 'ok', 'expired': 401, 'other': 404}, 'requests': [], 'offline': False}
+mock = {'repo': initial_repo(), 'tokens': {'good': 'ok', 'expired': 401, 'other': 404, 'readonly': 'read'}, 'requests': [], 'offline': False, 'puts': []}
 
 def answer(route):
     req = route.request
@@ -108,6 +108,16 @@ def answer(route):
     if m:
         commits = repo['compare'].get(m.group(2), [])
         return send(200, {'ahead_by': len(commits), 'commits': commits})
+    if path == base + '/contents/docs/backlog/inbox':
+        names = repo.get('inbox', {}).get(qs['ref'][0])
+        if names is None: return send(404, {'message': 'Not Found'})
+        return send(200, [{'name': n, 'type': 'file'} for n in names] + [{'name': 'README.md', 'type': 'file'}, {'name': 'failed', 'type': 'dir'}])
+    if req.method == 'PUT' and path.startswith(base + '/contents/docs/backlog/inbox/'):
+        if verdict == 'read': return send(403, {'message': 'Resource not accessible by personal access token'})
+        body = json.loads(req.post_data)
+        mock['puts'].append({'name': path.rsplit('/', 1)[1], 'message': body['message'], 'branch': body['branch'],
+                             'file': json.loads(base64.b64decode(body['content']).decode('utf-8'))})
+        return send(201, {'content': {'name': path.rsplit('/', 1)[1]}})
     if path == base + '/contents/docs/backlog/backlog.json':
         data = repo['contents'].get(qs['ref'][0])
         if data is None: return send(404, {'message': 'Not Found'})
@@ -218,6 +228,7 @@ def run(b):
     page.click('a[data-tab=conveyor]')
     card(page, 'BL-002').click()
     dlg = page.inner_text('#details')
+    check('the details show no empty values', 'null' not in dlg and 'undefined' not in dlg, dlg[:300])
     check('the details show the log and the open points', 'Q-002: Check BL-002 on the phone' in dlg and 'Status: `testing`' in dlg, dlg)
     href = page.get_attribute('#details a', 'href')
     check('the details link to the item on GitHub', href == f'https://github.com/{REPO}/blob/master/docs/backlog/BL-002-item.md', href)
@@ -286,6 +297,9 @@ def run(b):
     check('without backlog.json the dashboard says what is missing', 'no docs/backlog/backlog.json' in page.inner_text('#conveyor'))
     ctx.close()
 
+    # --- the owner's actions (BL-030): each one is a new file in the inbox on master ---
+    run_actions(b)
+
     # --- PWA: installable, opens offline ---
     mock['repo'] = initial_repo()
     ctx, page, errors = open_page(b, sw=True, token='good')
@@ -299,6 +313,127 @@ def run(b):
     check('the installed dashboard opens offline with the last data', card(page, 'BL-001').count() == 1 and 'offline' in page.inner_text('#status'))
     mock['offline'] = False
     ctx.close()
+
+
+def actions_repo():
+    repo = initial_repo()
+    b = copy.deepcopy(MASTER_BACKLOG)
+    b['questions'] += [q('Q-010', 'BL-002', 'verify', 'open', '2026-12-16', 'Second check of BL-002'),
+                       q('Q-011', 'GENERAL', 'action', 'open', '2026-12-16', 'Sent from another device'),
+                       q('Q-012', 'GENERAL', 'action', 'open', '2026-12-16', 'Redeploy the script')]
+    next(i for i in b['items'] if i['id'] == 'BL-002')['open_questions'] = ['Q-002', 'Q-010']
+    repo['branches'] = {'master': 'm7'}
+    repo['commits']['m7'] = [commit('m7', '2026-12-17T09:00:00Z', 'BL-002 Ready')] + repo['commits']['m6']
+    repo['contents']['m7'] = b
+    repo['inbox'] = {'m7': ['20261219T100000Z-Q-011-abcdef.json']}
+    return repo
+
+
+def buttons(page, qid): return page.locator(f'#waiting .q-actions[data-q="{qid}"]')
+
+
+def run_actions(b):
+    mock['repo'] = actions_repo(); mock['puts'] = []
+    ctx, page, errors = open_page(b, token='good')
+    page.click('a[data-tab=waiting]')
+    check('a check has OK and Feedback', buttons(page, 'Q-002').locator('button', has_text='OK').count() == 1 and buttons(page, 'Q-002').locator('button', has_text='Feedback').count() == 1)
+    check('a question has Answer', buttons(page, 'Q-006').locator('button', has_text='Answer').count() == 1)
+    check('an action has Done and Answer', buttons(page, 'Q-012').locator('button', has_text='Done').count() == 1)
+    check('an action already in the inbox shows as being applied, without buttons', 'Sent, being applied' in buttons(page, 'Q-011').inner_text() and buttons(page, 'Q-011').locator('button').count() == 0)
+
+    # OK needs a second tap
+    buttons(page, 'Q-002').locator('button', has_text='OK').click()
+    check('one tap on OK sends nothing and asks to confirm', not mock['puts'] and 'Tap again' in buttons(page, 'Q-002').inner_text())
+    page.clock.run_for(5000)
+    check('the confirmation goes away by itself', 'Tap again' not in buttons(page, 'Q-002').inner_text())
+    buttons(page, 'Q-002').locator('button', has_text='OK').click(); buttons(page, 'Q-002').locator('button', has_text='Tap again').click()
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-002\"]').textContent.includes('Sent')")
+    put = mock['puts'][-1] if mock['puts'] else {}
+    check('a passed check is one new file in the inbox on master', len(mock['puts']) == 1 and re.fullmatch(r'\d{8}T\d{6}Z-Q-002-[0-9a-f]{6}\.json', put.get('name', '')) and put['branch'] == 'master', put)
+    f = put.get('file', {})
+    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.1.0', f)
+    check('the commit is named BL-000, so it is not an iteration', put.get('message') == 'BL-000 Dashboard: Q-002 passed', put.get('message'))
+    check('after sending it says it is being applied', 'Sent, being applied' in buttons(page, 'Q-002').inner_text() and buttons(page, 'Q-002').locator('button').count() == 0)
+
+    # Feedback needs words; a half-typed answer survives a refresh
+    buttons(page, 'Q-010').locator('button', has_text='Feedback').click()
+    send = buttons(page, 'Q-010').locator('button', has_text='Send')
+    check('feedback cannot be sent empty', send.is_disabled())
+    buttons(page, 'Q-010').locator('textarea').fill('Кнопка «Оновити» не з\'являється')
+    page.click('#waiting .intro')
+    page.clock.run_for(61000); page.wait_for_timeout(300)
+    check('a half-typed feedback survives the refresh', buttons(page, 'Q-010').locator('textarea').input_value() == 'Кнопка «Оновити» не з\'являється')
+    buttons(page, 'Q-010').locator('button', has_text='Send').click()
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-010\"]').textContent.includes('Sent')")
+    f = mock['puts'][-1]['file']
+    check('feedback is sent word for word, in any language', f['verdict'] == 'fail' and f['text'] == 'Кнопка «Оновити» не з\'являється' and mock['puts'][-1]['message'] == 'BL-000 Dashboard: Q-010 did not pass', f)
+
+    # Answer
+    buttons(page, 'Q-006').locator('button', has_text='Answer').click()
+    buttons(page, 'Q-006').locator('textarea').fill('agreed and go')
+    buttons(page, 'Q-006').locator('button', has_text='Send').click()
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-006\"]').textContent.includes('Sent')")
+    f = mock['puts'][-1]['file']
+    check('an answer is sent as an answer', f['type'] == 'answer' and f['question'] == 'Q-006' and f['text'] == 'agreed and go' and 'verdict' not in f, f)
+
+    # Offline: queued on the device, sent when the connection is back
+    mock['offline'] = True
+    buttons(page, 'Q-012').locator('button', has_text='Done').click(); buttons(page, 'Q-012').locator('button', has_text='Tap again').click()
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-012\"]').textContent.includes('Waiting for a connection')")
+    check('offline an action waits on the device', 'Waiting for a connection' in buttons(page, 'Q-012').inner_text() and len(mock['puts']) == 3)
+    page.reload(); page.wait_for_selector('#waiting li')
+    check('a waiting action survives closing the dashboard', 'Waiting for a connection' in buttons(page, 'Q-012').inner_text())
+    mock['offline'] = False
+    page.click('#refresh')
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-012\"]').textContent.includes('Sent')")
+    check('it is sent when the connection is back', len(mock['puts']) == 4 and mock['puts'][-1]['file']['text'] == 'Done.', mock['puts'][-1:])
+
+    # The source applied the actions: the questions are answered, one file could not be applied
+    repo = mock['repo']
+    applied = copy.deepcopy(repo['contents']['m7'])
+    for x in applied['questions']:
+        if x['id'] in ('Q-002', 'Q-010', 'Q-006'): x['status'] = 'answered'
+    applied['inbox_failed'] = [{'file': 'docs/backlog/inbox/failed/' + mock['puts'][3]['name'], 'question': 'Q-012', 'type': 'answer', 'text': 'Done.', 'error': 'Q-012 is already answered'}]
+    repo['branches']['master'] = 'm8'
+    repo['commits']['m8'] = [commit('m8', '2026-12-19T12:01:00Z', 'BL-000 Inbox: Q-002 passed')] + repo['commits']['m7']
+    repo['contents']['m8'] = applied
+    repo['inbox']['m8'] = []
+    page.click('#refresh'); page.wait_for_function("!document.querySelector('#waiting').textContent.includes('Q-010')")
+    text = page.inner_text('#waiting')
+    check('applied answers leave the list', 'Q-002' not in text.split('Could not be applied')[-1] and 'Q-006' not in text)
+    check('an action that could not be applied is shown with the reason', 'Could not be applied' in text and 'Q-012 is already answered' in text, text[:400])
+    left = page.evaluate("JSON.parse(localStorage.getItem('idp_factory_dashboard_outbox_v1') || '[]').map(a => a.question)")
+    check('the device forgets actions once they are applied', left == [], left)
+
+    ctx.close()
+
+    # Read-only token
+
+    mock['repo'] = actions_repo(); mock['puts'] = []
+    mock['tokens']['good'] = 'ok'
+    ctx, page, errors2 = open_page(b, token='readonly')
+    page.click('a[data-tab=waiting]')
+    buttons(page, 'Q-006').locator('button', has_text='Answer').click()
+    buttons(page, 'Q-006').locator('textarea').fill('yes')
+    buttons(page, 'Q-006').locator('button', has_text='Send').click()
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-006\"]').textContent.includes('Not sent')")
+    check('a read-only token says what to change', 'Contents: Read and write' in buttons(page, 'Q-006').inner_text() and not mock['puts'])
+    mock['tokens']['readonly'] = 'ok'
+    buttons(page, 'Q-006').locator('button', has_text='Send again').click()
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-006\"]').textContent.includes('Sent')")
+    check('after fixing the token Send again sends it', len(mock['puts']) == 1)
+
+    # The same buttons in the item details
+    page.click('a[data-tab=conveyor]'); card(page, 'BL-002').click()
+    check('an item in Owner check has OK and Feedback for each check', page.locator('#details .q-actions[data-q="Q-002"] button', has_text='OK').count() == 1 and page.locator('#details .q-actions[data-q="Q-010"] button', has_text='Feedback').count() == 1)
+    page.locator('#details .q-actions[data-q="Q-002"] button', has_text='OK').click(); page.locator('#details .q-actions[data-q="Q-002"] button', has_text='Tap again').click()
+    page.wait_for_function("document.querySelector('#details .q-actions[data-q=\"Q-002\"]').textContent.includes('Sent')")
+    check('OK in the details sends the check', mock['puts'][-1]['file']['question'] == 'Q-002' and mock['puts'][-1]['file']['verdict'] == 'pass')
+    hosts = {re.match(r'https?://([^/]+)', u).group(1) for u in mock['requests']}
+    check('actions go only to api.github.com', hosts == {'api.github.com'}, hosts)
+    check('no script errors while acting', not errors and not errors2, errors + errors2)
+    ctx.close()
+    mock['tokens']['readonly'] = 'read'
 
 
 server = serve()

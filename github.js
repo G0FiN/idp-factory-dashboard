@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.0.1 */
+/* factory-dashboard-v1.1.0 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.
@@ -10,17 +10,21 @@
   const BASE = 'master';
   const AGENT_BRANCH = /^claude\//;
   const BACKLOG = 'docs/backlog/backlog.json';
+  const INBOX = 'docs/backlog/inbox';
   const MAX_PAGES = 10;
 
   class AuthError extends Error {}
   class AccessError extends Error {}
+  class WriteError extends Error {}
 
   function client(token) {
-    async function get(path, raw) {
+    async function get(path, raw, method, body) {
       let res;
       try {
         res = await fetch(API + path, {
           cache: 'no-store',
+          method: method || 'GET',
+          body: body ? JSON.stringify(body) : undefined,
           headers: {
             Authorization: 'Bearer ' + token,
             Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
@@ -31,7 +35,10 @@
         const err = new Error('No connection to GitHub'); err.offline = true; throw err;
       }
       if (res.status === 401) throw new AuthError('The token is wrong, expired or revoked.');
-      if (res.status === 404) return null;
+      if (res.status === 404 && !method) return null;
+      if ((res.status === 403 || res.status === 404) && method && res.headers.get('x-ratelimit-remaining') !== '0') {
+        throw new WriteError('This token can only read. On GitHub give it Contents: Read and write, then send again.');
+      }
       if (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0') {
         throw new Error('GitHub request limit reached; trying again later.');
       }
@@ -54,6 +61,29 @@
     const text = await gh.get(`/repos/${REPO}/contents/${BACKLOG}?ref=${sha}`, true);
     if (!text) return null;
     try { return JSON.parse(text); } catch (e) { return null; }
+  }
+
+  // Names of the owner's actions that wait in docs/backlog/inbox on master (BL-030)
+  async function listInbox(gh, sha) {
+    const list = await gh.get(`/repos/${REPO}/contents/${INBOX}?ref=${sha}`);
+    return Array.isArray(list) ? list.filter((f) => f.type === 'file' && /\.json$/.test(f.name)).map((f) => f.name) : [];
+  }
+
+  // Base64 of UTF-8 text, as the contents API wants it
+  function base64(text) {
+    let bin = '';
+    for (const b of new TextEncoder().encode(text)) bin += String.fromCharCode(b);
+    return btoa(bin);
+  }
+
+  // One action of the owner = one new file in the inbox on master (docs/backlog/inbox/README.md in the source)
+  async function sendAction(token, action) {
+    const verb = action.type === 'answer' ? 'answered' : action.verdict === 'pass' ? 'passed' : 'did not pass';
+    await client(token).get(`/repos/${REPO}/contents/${INBOX}/${action.file}`, false, 'PUT', {
+      message: `BL-000 Dashboard: ${action.question} ${verb}`,
+      content: base64(JSON.stringify(action.body, null, 1) + '\n'),
+      branch: BASE
+    });
   }
 
   // cache: what the previous load returned ({ master, branches }), so unchanged branches cost nothing
@@ -79,7 +109,8 @@
         commits.push(...part.map(toCommit));
         if (part.length < 100) break;
       }
-      master = { sha: head.commit.sha, backlog: await readBacklog(gh, head.commit.sha), commits: commits.reverse() };
+      master = { sha: head.commit.sha, backlog: await readBacklog(gh, head.commit.sha), commits: commits.reverse(),
+        inbox: await listInbox(gh, head.commit.sha) };
     }
 
     const branches = [];
@@ -97,5 +128,5 @@
     return { master, branches };
   }
 
-  root.GitHub = { REPO, BASE, AuthError, AccessError, checkToken, load };
+  root.GitHub = { REPO, BASE, AuthError, AccessError, WriteError, checkToken, load, sendAction };
 })(window);
