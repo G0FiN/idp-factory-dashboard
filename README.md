@@ -16,7 +16,7 @@ No server. The browser reads `docs/backlog/backlog.json` (written by `scripts/ba
 The rules that make the data right (stages, log lines, one commit = one iteration, `blocked`) are in idp-tracker-source: `docs/backlog/RULES.md`. Decisions: backlog items BL-025 (this dashboard), BL-027 (adding ideas), BL-028 (private code), and ADR-004.
 
 ## Releases
-A card whose dependency (`depends-on` in the item) is not done shows *⛓ waits for BL-NNN*; the item's details list each dependency with its stage and open it on a tap (BL-043).
+A card whose dependency (`depends-on` in the item) is not built yet shows *⛓ waits for BL-NNN*, the rule `/work` uses; a dependency that is built or in Owner check but not done shows a grey *after BL-NNN*: the item can be built already (BL-050). The item's details list each dependency with its stage and open it on a tap (BL-043).
 
 Items built and merged into the branch `release` wait in the column **Ready for release** until the owner writes `/release` in a Claude session (BL-032 in the source); their details list the checks the release will ask. The Agents tab shows what `release` holds; agent branches are compared with `release`, the `release` branch with `master`, and commits on all of them count as iterations.
 

@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.3.5 */
+/* factory-dashboard-v1.3.6 */
 // Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
 // The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
 (function (root) {
@@ -169,10 +169,17 @@
     };
   }
 
-  // Dependencies of an item that are not done yet (BL-043): it waits for them
+  // Dependencies of an item that are not built yet: it waits for them. The same rule as /work
+  // (RULES.md section 4, scripts/backlog.py): a dependency that is built, in Owner check or done holds nothing back (BL-050).
+  const BUILT = ['built', 'testing', 'done'];
   function waitsFor(it, items) {
-    return (it.depends_on || []).filter((d) => { const x = items.find((y) => y.id === d); return !x || x.status !== 'done'; });
+    return (it.depends_on || []).filter((d) => { const x = items.find((y) => y.id === d); return !x || !BUILT.includes(x.status); });
   }
 
-  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor };
+  // Dependencies that are built but not done yet: the item can be built, after them (BL-050)
+  function after(it, items) {
+    return (it.depends_on || []).filter((d) => { const x = items.find((y) => y.id === d); return x && x.status !== 'done' && BUILT.includes(x.status); });
+  }
+
+  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after };
 })(typeof window !== 'undefined' ? window : globalThis);
