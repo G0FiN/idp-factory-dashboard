@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.3.0 */
+/* factory-dashboard-v1.3.1 */
 // Caches only the dashboard's own files, so it opens offline. GitHub answers are never cached here:
 // requests to other origins are not touched, and the last data is kept by the page itself.
-const CACHE = 'factory-dashboard-v1.3.0';
-const FILES = ['./', './index.html', './styles.css?v=1.3.0', './model.js?v=1.3.0', './github.js?v=1.3.0', './app.js?v=1.3.0',
+const CACHE = 'factory-dashboard-v1.3.1';
+const FILES = ['./', './index.html', './styles.css?v=1.3.1', './model.js?v=1.3.1', './github.js?v=1.3.1', './app.js?v=1.3.1',
   './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', (event) => {

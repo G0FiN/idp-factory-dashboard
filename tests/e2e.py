@@ -363,7 +363,7 @@ def run_actions(b):
     check('a check has OK and Feedback', buttons(page, 'Q-002').locator('button', has_text='OK').count() == 1 and buttons(page, 'Q-002').locator('button', has_text='Feedback').count() == 1)
     check('a question has Answer', buttons(page, 'Q-006').locator('button', has_text='Answer').count() == 1)
     check('an action has Done and Answer', buttons(page, 'Q-012').locator('button', has_text='Done').count() == 1)
-    check('an action already in the inbox shows as being applied, without buttons', 'Sent; the next /work applies it' in buttons(page, 'Q-011').inner_text() and buttons(page, 'Q-011').locator('button').count() == 0)
+    check('an action already in the inbox shows as being applied, without buttons', 'Sent; the next /refine applies it' in buttons(page, 'Q-011').inner_text() and buttons(page, 'Q-011').locator('button').count() == 0)
 
     # OK needs a second tap
     buttons(page, 'Q-002').locator('button', has_text='OK').click()
@@ -375,9 +375,9 @@ def run_actions(b):
     put = mock['puts'][-1] if mock['puts'] else {}
     check('a passed check is one new file in the inbox on master', len(mock['puts']) == 1 and re.fullmatch(r'\d{8}T\d{6}Z-Q-002-[0-9a-f]{6}\.json', put.get('name', '')) and put['branch'] == 'master', put)
     f = put.get('file', {})
-    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.3.0', f)
+    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.3.1', f)
     check('the commit is named BL-000, so it is not an iteration', put.get('message') == 'BL-000 Dashboard: Q-002 passed', put.get('message'))
-    check('after sending it says it is being applied', 'Sent; the next /work applies it' in buttons(page, 'Q-002').inner_text() and buttons(page, 'Q-002').locator('button').count() == 0)
+    check('after sending it says it is being applied', 'Sent; the next /refine applies it' in buttons(page, 'Q-002').inner_text() and buttons(page, 'Q-002').locator('button').count() == 0)
 
     # Feedback needs words; a half-typed answer survives a refresh
     buttons(page, 'Q-010').locator('button', has_text='Feedback').click()
@@ -435,7 +435,7 @@ def run_actions(b):
     check('an idea cannot be sent empty', send.is_disabled())
     page.fill('#ideas textarea', 'Темна тема | для ночі\nі більший шрифт')
     page.click('#ideas button:has-text("Send")')
-    page.wait_for_function("document.querySelector('#ideas').textContent.includes('Sent; the next /work files it')")
+    page.wait_for_function("document.querySelector('#ideas').textContent.includes('Sent; the next /refine files it')")
     put = mock['puts'][-1]
     check('an idea is a new file in the inbox, word for word', re.fullmatch(r'\d{8}T\d{6}Z-IDEA-[0-9a-f]{6}\.json', put['name']) and put['file'] == {**put['file'], 'schema': 1, 'type': 'idea', 'text': 'Темна тема | для ночі\nі більший шрифт'} and 'question' not in put['file'] and put['message'] == 'BL-000 Dashboard: new idea', put)
     check('the idea is listed as sent, with its text', 'Темна тема | для ночі' in page.inner_text('#ideas') and page.locator('#ideas textarea').count() == 0)
