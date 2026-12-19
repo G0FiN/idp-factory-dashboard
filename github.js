@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.3.0 */
+/* factory-dashboard-v1.3.2 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.
@@ -43,7 +43,7 @@
       if (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0') {
         throw new Error('GitHub request limit reached; trying again later.');
       }
-      if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
+      if (!res.ok) { const err = new Error(`GitHub answered ${res.status}.`); err.status = res.status; throw err; }
       return raw ? res.text() : res.json();
     }
     return { get };
@@ -77,15 +77,32 @@
     return btoa(bin);
   }
 
-  // One action of the owner = one new file in the inbox on master (docs/backlog/inbox/README.md in the source)
+  // Pauses before trying again when GitHub answers "conflict" because an agent pushed at the same moment (BL-036)
+  const RETRY_MS = [1000, 2000, 4000];
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // One action of the owner = one new file in the inbox on master (docs/backlog/inbox/README.md in the source).
+  // The file name is unique, so sending it again can never make a duplicate: a file that is already there counts as sent.
   async function sendAction(token, action) {
+    const gh = client(token);
+    const path = `/repos/${REPO}/contents/${INBOX}/${action.file}`;
     const verb = action.type === 'answer' ? 'answered' : action.verdict === 'pass' ? 'passed' : 'did not pass';
-    const res = await client(token).get(`/repos/${REPO}/contents/${INBOX}/${action.file}`, false, 'PUT', {
+    const body = {
       message: action.type === 'idea' ? 'BL-000 Dashboard: new idea' : `BL-000 Dashboard: ${action.question} ${verb}`,
       content: base64(JSON.stringify(action.body, null, 1) + '\n'),
       branch: BASE
-    });
-    return res && res.commit ? res.commit.sha : null;
+    };
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const res = await gh.get(path, false, 'PUT', body);
+        return res && res.commit ? res.commit.sha : null;
+      } catch (e) {
+        if (e.status !== 409 && e.status !== 422) throw e;
+        if (e.status === 422 && await gh.get(`${path}?ref=${BASE}`)) return null; // an earlier try got through
+        if (attempt >= RETRY_MS.length) throw new Error('GitHub was busy; send again.');
+        await wait(RETRY_MS[attempt]);
+      }
+    }
   }
 
   // cache: what the previous load returned ({ master, branches }), so unchanged branches cost nothing

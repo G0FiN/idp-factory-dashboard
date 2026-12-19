@@ -84,7 +84,7 @@ def initial_repo():
         'contents': {'m6': MASTER_BACKLOG, 'x2': agent_backlog(), 's1': stale_backlog(), 'm3': MASTER_BACKLOG},
     }
 
-mock = {'repo': initial_repo(), 'tokens': {'good': 'ok', 'expired': 401, 'other': 404, 'readonly': 'read'}, 'requests': [], 'offline': False, 'puts': []}
+mock = {'repo': initial_repo(), 'tokens': {'good': 'ok', 'expired': 401, 'other': 404, 'readonly': 'read'}, 'requests': [], 'offline': False, 'puts': [], 'conflicts': [], 'files': set(), 'put_tries': 0}
 
 def answer(route):
     req = route.request
@@ -114,10 +114,19 @@ def answer(route):
         return send(200, [{'name': n, 'type': 'file'} for n in names] + [{'name': 'README.md', 'type': 'file'}, {'name': 'failed', 'type': 'dir'}])
     if req.method == 'PUT' and path.startswith(base + '/contents/docs/backlog/inbox/'):
         if verdict == 'read': return send(403, {'message': 'Resource not accessible by personal access token'})
+        name = path.rsplit('/', 1)[1]; mock['put_tries'] += 1
+        if mock['conflicts']:   # an agent pushed in the same second (BL-036); 422: an earlier try got through after all
+            status = mock['conflicts'].pop(0)
+            if status == 422: mock['files'].add(name)
+            return send(status, {'message': 'conflict' if status == 409 else 'Invalid request. "sha" wasn\'t supplied.'})
+        mock['files'].add(name)
         body = json.loads(req.post_data)
         mock['puts'].append({'name': path.rsplit('/', 1)[1], 'message': body['message'], 'branch': body['branch'],
                              'file': json.loads(base64.b64decode(body['content']).decode('utf-8'))})
         return send(201, {'content': {'name': path.rsplit('/', 1)[1]}, 'commit': {'sha': 'c%d' % len(mock['puts'])}})
+    if req.method == 'GET' and path.startswith(base + '/contents/docs/backlog/inbox/'):
+        name = path.rsplit('/', 1)[1]
+        return send(200, {'name': name, 'type': 'file'}) if name in mock['files'] else send(404, {'message': 'Not Found'})
     if path == base + '/contents/docs/backlog/backlog.json':
         data = repo['contents'].get(qs['ref'][0])
         if data is None: return send(404, {'message': 'Not Found'})
@@ -375,7 +384,7 @@ def run_actions(b):
     put = mock['puts'][-1] if mock['puts'] else {}
     check('a passed check is one new file in the inbox on master', len(mock['puts']) == 1 and re.fullmatch(r'\d{8}T\d{6}Z-Q-002-[0-9a-f]{6}\.json', put.get('name', '')) and put['branch'] == 'master', put)
     f = put.get('file', {})
-    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.3.1', f)
+    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.3.2', f)
     check('the commit is named BL-000, so it is not an iteration', put.get('message') == 'BL-000 Dashboard: Q-002 passed', put.get('message'))
     check('after sending it says it is being applied', 'Sent; the next /refine applies it' in buttons(page, 'Q-002').inner_text() and buttons(page, 'Q-002').locator('button').count() == 0)
 
@@ -453,7 +462,7 @@ def run_actions(b):
 
     # Read-only token
 
-    mock['repo'] = actions_repo(); mock['puts'] = []
+    mock['repo'] = actions_repo(); mock['puts'] = []; mock['files'] = set()
     mock['tokens']['good'] = 'ok'
     ctx, page, errors2 = open_page(b, token='readonly')
     page.click('a[data-tab=waiting]')
@@ -473,6 +482,30 @@ def run_actions(b):
     page.locator('#details .q-actions[data-q="Q-002"] button', has_text='OK').click(); page.locator('#details .q-actions[data-q="Q-002"] button', has_text='Tap again').click()
     page.wait_for_function("document.querySelector('#details .q-actions[data-q=\"Q-002\"]').textContent.includes('Sent')")
     check('OK in the details sends the check', mock['puts'][-1]['file']['question'] == 'Q-002' and mock['puts'][-1]['file']['verdict'] == 'pass')
+    # BL-036: an agent pushes at the same moment; GitHub answers "conflict"
+    def tick(seconds):
+        for _ in range(seconds * 4): page.clock.run_for(250); page.wait_for_timeout(20)
+    page.click('#details-close'); page.click('a[data-tab=waiting]')
+    mock['conflicts'] = [409]; tries = mock['put_tries']
+    buttons(page, 'Q-012').locator('button', has_text='Done').click(); buttons(page, 'Q-012').locator('button', has_text='Tap again').click()
+    tick(2)
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-012\"]').textContent.includes('Sent')")
+    check('a conflict is retried by itself and the action is sent, with no button pressed', len(mock['puts']) == 3 and mock['put_tries'] - tries == 2 and mock['puts'][-1]['file']['question'] == 'Q-012', mock['put_tries'] - tries)
+    mock['conflicts'] = [409] * 4; tries = mock['put_tries']
+    buttons(page, 'Q-010').locator('button', has_text='Feedback').click()
+    buttons(page, 'Q-010').locator('textarea').fill('still broken')
+    buttons(page, 'Q-010').locator('button', has_text='Send').click()
+    tick(4)
+    check('while retrying it does not say Not sent', 'Not sent' not in buttons(page, 'Q-010').inner_text())
+    tick(4)
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-010\"]').textContent.includes('Not sent')")
+    check('after 3 retries it shows Not sent with Send again, and the action stays saved', mock['put_tries'] - tries == 4 and 'GitHub was busy; send again.' in buttons(page, 'Q-010').inner_text()
+          and buttons(page, 'Q-010').locator('button', has_text='Send again').count() == 1
+          and 'Q-010' in page.evaluate("JSON.parse(localStorage.getItem('idp_factory_dashboard_outbox_v1') || '[]').map(a => a.question)"), mock['put_tries'] - tries)
+    mock['conflicts'] = [422]; puts = len(mock['puts'])
+    buttons(page, 'Q-010').locator('button', has_text='Send again').click()
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-010\"]').textContent.includes('Sent;')")
+    check('a file that is already there counts as sent, never as a duplicate', len(mock['puts']) == puts)
     hosts = {re.match(r'https?://([^/]+)', u).group(1) for u in mock['requests']}
     check('actions go only to api.github.com', hosts == {'api.github.com'}, hosts)
     check('no script errors while acting', not errors and not errors2, errors + errors2)
