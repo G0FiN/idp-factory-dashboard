@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.3.2 */
+/* factory-dashboard-v1.3.3 */
 (function () {
   'use strict';
 
-  const VERSION = '1.3.2';
+  const VERSION = '1.3.3';
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
@@ -227,16 +227,17 @@
     $('refresh').hidden = $('settings-btn').hidden = id === 'token-view';
   }
 
+  // The dashboard starts on Waiting for you, unless the address names a tab (BL-039); then the tab in use
+  let lastTab = null;
   function currentTab() {
     const fromHash = location.hash.slice(1);
     if (TABS.includes(fromHash)) return fromHash;
-    const saved = localStorage.getItem(TAB_KEY);
-    return TABS.includes(saved) ? saved : 'conveyor';
+    return lastTab || 'waiting';
   }
 
   function showTab(tab) {
     showOnly(tab);
-    localStorage.setItem(TAB_KEY, tab);
+    lastTab = tab;
     if (tab === 'throughput' && state.raw) renderThroughput(data()); // the chart takes the width it now has
     for (const a of $('tabs').querySelectorAll('a')) a.setAttribute('aria-current', a.dataset.tab === tab ? 'page' : 'false');
   }
@@ -381,12 +382,19 @@
       list.append(h('li', null,
         h('div', { class: 'q-head' },
           h('a', { href: repoUrl('docs/backlog/QUESTIONS.md') + '#' + q.id.toLowerCase(), target: '_blank', rel: 'noopener' }, q.id),
-          badge('plain', KIND[q.kind] || q.kind), h('span', { class: 'muted' }, q.item),
+          badge('plain', KIND[q.kind] || q.kind), itemLink(q.item, view),
           h('span', { class: 'muted age' }, q.ageDays === null ? '' : q.ageDays === 0 ? 'asked today' : `asked ${days(q.ageDays)} ago`)),
         h('p', null, q.title),
         controls(q)));
     }
     root.append(list);
+  }
+
+  // The item of a question: its number and title open its details (BL-039); text only, never HTML
+  function itemLink(id, view) {
+    const it = view.items.find((x) => x.id === id);
+    if (!it) return h('span', { class: 'muted' }, id === 'GENERAL' ? 'General' : id);
+    return h('button', { class: 'link item-link', type: 'button', 'data-item': it.id, onclick: () => openDetails(it, view) }, `${it.id} ${it.title}`);
   }
 
   function stat(label, value, note) {
@@ -548,8 +556,7 @@
     $('forget').addEventListener('click', forget);
     $('details-close').addEventListener('click', () => $('details').close());
     $('details').addEventListener('click', (e) => { if (e.target === $('details')) $('details').close(); });
-    // Saved at the tap itself, so a reload right after it still opens this tab
-    $('tabs').addEventListener('click', (e) => { const a = e.target.closest('a[data-tab]'); if (a) localStorage.setItem(TAB_KEY, a.dataset.tab); });
+    localStorage.removeItem(TAB_KEY); // the last tab is no longer remembered (BL-039)
     window.addEventListener('hashchange', () => { if (state.token) showTab(currentTab()); });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && Date.now() - state.lastTry > 15000) refresh();

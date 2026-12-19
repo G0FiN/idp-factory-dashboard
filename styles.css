@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.0.1 */
+/* factory-dashboard-v1.3.3 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -94,6 +94,7 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0; fon
 .questions li { background: var(--surface); border-radius: 14px; padding: 12px 14px; display: grid; gap: 4px; }
 .q-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .85rem; }
 .q-head a { font-weight: 700; }
+.q-head .item-link { font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .age { margin-left: auto; }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
