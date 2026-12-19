@@ -143,7 +143,7 @@ def serve():
     return server
 
 
-def open_page(b, sw=False, token=None, csp=False):
+def open_page(b, sw=False, token=None, csp=False, tab='#conveyor'):
     # The checks evaluate scripts, which the page's own Content-Security-Policy forbids; one run keeps it (csp=True)
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='allow' if sw else 'block', bypass_csp=not csp)
     ctx.route('https://api.github.com/**', answer)
@@ -151,7 +151,7 @@ def open_page(b, sw=False, token=None, csp=False):
     page.clock.install(time=NOW)
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
-    page.goto(APP)
+    page.goto(APP + tab)   # most checks start on the Conveyor; without a tab the dashboard opens on Waiting for you (BL-039)
     if token:
         page.fill('#token-input', token); page.click('#token-form button')
         page.wait_for_selector('#conveyor .card')
@@ -261,10 +261,23 @@ def run(b):
     check('a new push appears by itself within a minute', '3 commits' in card(page, 'BL-003').inner_text())
     check('the status says when it was updated', 'Updated' in page.inner_text('#status'))
 
-    # --- the tab is remembered ---
-    page.click('a[data-tab=waiting]')
+    # --- BL-039: it opens on Waiting for you; a tab in the address still opens that tab ---
+    page.click('a[data-tab=conveyor]')
     page.goto(APP); page.wait_for_selector('#waiting li')
-    check('the dashboard opens on the last tab', page.is_visible('#waiting') and not page.is_visible('#conveyor'))
+    check('a fresh start opens on Waiting for you, not on the tab used last', page.is_visible('#waiting') and not page.is_visible('#conveyor'))
+    page.goto(APP + '#conveyor'); page.reload(); page.wait_for_selector('#conveyor .card')
+    check('an address with a tab opens that tab', page.is_visible('#conveyor') and not page.is_visible('#waiting'))
+    page.click('a[data-tab=agents]'); page.click('#settings-btn'); page.click('#settings-close')
+    check('switching tabs works as before', page.is_visible('#agents'))
+    page.goto(APP); page.wait_for_selector('#waiting li')
+    head = page.locator('#waiting .questions li', has_text='Q-002').locator('.item-link')
+    check('a question shows the number and title of its item', head.count() == 1 and head.inner_text().startswith('BL-002 '), head.all_inner_texts())
+    page.set_viewport_size({'width': 390, 'height': 300}); page.evaluate('window.scrollTo(0, 120)'); y = page.evaluate('window.scrollY')
+    head.click()
+    check('a tap on the item opens its details', page.is_visible('#details') and page.inner_text('#details-title').startswith('BL-002 '), page.inner_text('#details-title'))
+    page.click('#details-close')
+    check('Close returns to the same place in the list', not page.is_visible('#details') and page.is_visible('#waiting') and page.evaluate('window.scrollY') == y, (y, page.evaluate('window.scrollY')))
+    page.set_viewport_size({'width': 390, 'height': 844})
 
     # --- offline: the last data with its time ---
     mock['offline'] = True
@@ -372,6 +385,7 @@ def run_actions(b):
     check('a check has OK and Feedback', buttons(page, 'Q-002').locator('button', has_text='OK').count() == 1 and buttons(page, 'Q-002').locator('button', has_text='Feedback').count() == 1)
     check('a question has Answer', buttons(page, 'Q-006').locator('button', has_text='Answer').count() == 1)
     check('an action has Done and Answer', buttons(page, 'Q-012').locator('button', has_text='Done').count() == 1)
+    check('a question about no item says General and opens nothing', page.locator('#waiting .questions li', has_text='Q-012').locator('.item-link').count() == 0 and 'General' in page.locator('#waiting .questions li', has_text='Q-012').inner_text())
     check('an action already in the inbox shows as being applied, without buttons', 'Sent; the next /refine applies it' in buttons(page, 'Q-011').inner_text() and buttons(page, 'Q-011').locator('button').count() == 0)
 
     # OK needs a second tap
@@ -384,7 +398,7 @@ def run_actions(b):
     put = mock['puts'][-1] if mock['puts'] else {}
     check('a passed check is one new file in the inbox on master', len(mock['puts']) == 1 and re.fullmatch(r'\d{8}T\d{6}Z-Q-002-[0-9a-f]{6}\.json', put.get('name', '')) and put['branch'] == 'master', put)
     f = put.get('file', {})
-    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.3.2', f)
+    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.3.3', f)
     check('the commit is named BL-000, so it is not an iteration', put.get('message') == 'BL-000 Dashboard: Q-002 passed', put.get('message'))
     check('after sending it says it is being applied', 'Sent; the next /refine applies it' in buttons(page, 'Q-002').inner_text() and buttons(page, 'Q-002').locator('button').count() == 0)
 

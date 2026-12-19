@@ -19,6 +19,8 @@ The rules that make the data right (stages, log lines, one commit = one iteratio
 Items built and merged into the branch `release` wait in the column **Ready for release** until the owner writes `/release` in a Claude session (BL-032 in the source); their details list the checks the release will ask. The Agents tab shows what `release` holds; agent branches are compared with `release`, the `release` branch with `master`, and commits on all of them count as iterations.
 
 ## Answering from the dashboard
+The dashboard opens on **Waiting for you**; an address with a tab (for example `#conveyor`) opens that tab. Each open point shows the number and title of its item: a tap opens the item's details, and Close returns to the same place in the list (BL-039).
+
 In **Waiting for you** and in an item's details every open point has buttons: a check has **OK** (tap twice) and **Feedback** (your words, sent as they are); a question has **Answer**; an action has **Done** and **Answer**. Each tap adds one new file to `docs/backlog/inbox/` on `master` of the source repository, so two devices never conflict; the owner's next `/refine` in the source applies it to the backlog; no workflow does (owner's decision, Q-129 there). Until then the point says *Sent; the next /refine applies it*. Offline, the action waits on the device and is sent when the connection is back. If GitHub answers "conflict" because an agent pushed at the same moment, the dashboard tries again by itself after 1, 2 and 4 seconds and shows *Not sent* with *Send again* only if all tries fail (BL-036). An action the source could not apply is listed under *Could not be applied* with the reason.
 
 ## Ideas
