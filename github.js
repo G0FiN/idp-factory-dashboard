@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.1.0 */
+/* factory-dashboard-v1.2.0 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.
@@ -8,6 +8,7 @@
   const API = 'https://api.github.com';
   const REPO = 'G0FiN/idp-tracker-source'; // the private source (BL-028, ADR-005 in that repository)
   const BASE = 'master';
+  const RELEASE = 'release'; // finished, not yet released work (BL-032 in the source)
   const AGENT_BRANCH = /^claude\//;
   const BACKLOG = 'docs/backlog/backlog.json';
   const INBOX = 'docs/backlog/inbox';
@@ -113,20 +114,26 @@
         inbox: await listInbox(gh, head.commit.sha) };
     }
 
+    // The branch release is compared with master; agent branches with release when it exists (they are made from it)
+    const rel = list.find((b) => b.name === RELEASE);
     const branches = [];
-    for (const b of list.filter((x) => AGENT_BRANCH.test(x.name))) {
+    async function compare(b, baseSha, baseName, release) {
       const prev = old.branches.find((x) => x.name === b.name);
-      if (prev && prev.sha === b.commit.sha && prev.base === master.sha) { branches.push(prev); continue; }
-      const cmp = await gh.get(`/repos/${REPO}/compare/${master.sha}...${b.commit.sha}`);
+      if (prev && prev.sha === b.commit.sha && prev.base === baseSha) return prev;
+      const cmp = await gh.get(`/repos/${REPO}/compare/${baseSha}...${b.commit.sha}`);
       const aheadBy = cmp ? cmp.ahead_by : 0;
-      branches.push({
-        name: b.name, sha: b.commit.sha, base: master.sha, aheadBy,
+      return {
+        name: b.name, sha: b.commit.sha, base: baseSha, baseName, release, aheadBy,
         commits: cmp ? cmp.commits.map(toCommit) : [],
         backlog: aheadBy > 0 ? await readBacklog(gh, b.commit.sha) : null
-      });
+      };
+    }
+    if (rel) branches.push(await compare(rel, master.sha, BASE, true));
+    for (const b of list.filter((x) => AGENT_BRANCH.test(x.name))) {
+      branches.push(await compare(b, rel ? rel.commit.sha : master.sha, rel ? RELEASE : BASE, false));
     }
     return { master, branches };
   }
 
-  root.GitHub = { REPO, BASE, AuthError, AccessError, WriteError, checkToken, load, sendAction };
+  root.GitHub = { REPO, BASE, RELEASE, AuthError, AccessError, WriteError, checkToken, load, sendAction };
 })(window);

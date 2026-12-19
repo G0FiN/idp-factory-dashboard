@@ -129,7 +129,7 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .dialog-body > button { justify-self: end; padding: 10px 16px; border-radius: 12px; border: 0; background: var(--raised); font-weight: 600; }
 
 @media (min-width: 900px) {
-  .board { grid-auto-flow: row; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: visible; }
+  .board { grid-auto-flow: row; grid-template-columns: repeat(8, minmax(0, 1fr)); overflow: visible; }
 }
 
 /* The owner's actions (BL-030) */

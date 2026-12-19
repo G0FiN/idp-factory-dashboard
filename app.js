@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.1.0 */
+/* factory-dashboard-v1.2.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.1.0';
+  const VERSION = '1.2.0';
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
@@ -289,12 +289,19 @@
   function renderAgents(view) {
     const root = $('agents');
     root.replaceChildren();
-    if (!view.agents.length) { root.append(emptyNote('No agent is working right now: no claude/* branch has commits that are not in ' + GitHub.BASE + '.')); return; }
+    if (view.release) {
+      const last = view.release.last ? Date.parse(view.release.last.date) : null;
+      root.append(h('article', { class: 'row release' },
+        h('h2', { class: 'row-title' }, GitHub.RELEASE + ': waiting for /release'),
+        h('p', { class: 'muted' }, `${plural(view.release.aheadBy, 'commit')} not in ${GitHub.BASE}` + (last ? ` · last ${ago(last)}` : '')),
+        h('div', { class: 'chips' }, view.release.items.map((id) => h('span', { class: 'chip' }, id)))));
+    }
+    if (!view.agents.length) { root.append(emptyNote('No agent is working right now: no claude/* branch has commits of its own.')); return; }
     for (const a of view.agents) {
       const last = a.last ? Date.parse(a.last.date) : null;
       root.append(h('article', { class: 'row' },
         h('h2', { class: 'row-title' }, a.name),
-        h('p', { class: 'muted' }, `${plural(a.aheadBy, 'commit')} not in ${GitHub.BASE}` + (last ? ` · last ${ago(last)}` : '')),
+        h('p', { class: 'muted' }, `${plural(a.aheadBy, 'commit')} not in ${a.baseName}` + (last ? ` · last ${ago(last)}` : '')),
         a.last ? h('p', { class: 'commit' }, a.last.message.split('\n')[0]) : null,
         h('div', { class: 'chips' }, a.items.length ? a.items.map((id) => {
           const it = view.items.find((x) => x.id === id);
@@ -429,6 +436,7 @@
           if (x) questions.set(id, x);
           return h('li', null, `${id}: ${(x || {}).title || ''}`, x && x.status === 'open' ? controls(x) : null);
         }))) : null,
+      (it.checks || []).length ? h('div', null, h('h3', null, 'Your checks after /release'), h('ul', null, it.checks.map((c) => h('li', null, c)))) : null,
       h('h3', null, 'Log'),
       h('ul', { class: 'log' }, (it.log || []).map((l) => h('li', null, h('span', { class: 'muted' }, l.date), ' ', l.text))),
       h('p', null, h('a', { href: repoUrl(it.file, it.via), target: '_blank', rel: 'noopener' }, 'Open the item on GitHub'))].filter(Boolean));

@@ -15,6 +15,9 @@ No server. The browser reads `docs/backlog/backlog.json` (written by `scripts/ba
 
 The rules that make the data right (stages, log lines, one commit = one iteration, `blocked`) are in idp-tracker-source: `docs/backlog/RULES.md`. Decisions: backlog items BL-025 (this dashboard), BL-027 (adding ideas), BL-028 (private code), and ADR-004.
 
+## Releases
+Items built and merged into the branch `release` wait in the column **Ready for release** until the owner writes `/release` in a Claude session (BL-032 in the source); their details list the checks the release will ask. The Agents tab shows what `release` holds; agent branches are compared with `release`, the `release` branch with `master`, and commits on all of them count as iterations.
+
 ## Answering from the dashboard
 In **Waiting for you** and in an item's details every open point has buttons: a check has **OK** (tap twice) and **Feedback** (your words, sent as they are); a question has **Answer**; an action has **Done** and **Answer**. Each tap adds one new file to `docs/backlog/inbox/` on `master` of the source repository, so two devices never conflict; the source applies it within a few minutes (its `scripts/inbox.py` and the workflow *Apply the dashboard inbox*). Until then the point says *Sent, being applied*. Offline, the action waits on the device and is sent when the connection is back. An action the source could not apply is listed under *Could not be applied* with the reason.
 

@@ -1,14 +1,14 @@
-/* factory-dashboard-v1.1.0 */
+/* factory-dashboard-v1.2.0 */
 // Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
 // The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
 (function (root) {
   'use strict';
 
-  const STAGES = ['intake', 'refinement', 'ready-to-plan', 'queue', 'build', 'owner-check', 'done'];
+  const STAGES = ['intake', 'refinement', 'ready-to-plan', 'queue', 'build', 'ready-for-release', 'owner-check', 'done'];
   const OUT = ['parked', 'rejected'];
   const STAGE_NAMES = {
     intake: 'Intake', refinement: 'Refinement', 'ready-to-plan': 'Ready to plan', queue: 'Queue',
-    build: 'Build', 'owner-check': 'Owner check', done: 'Done', parked: 'Parked', rejected: 'Rejected', unknown: 'Unknown'
+    build: 'Build', 'ready-for-release': 'Ready for release', 'owner-check': 'Owner check', done: 'Done', parked: 'Parked', rejected: 'Rejected', unknown: 'Unknown'
   };
   const STUCK_DAYS = 2; // RULES.md section 6, owner's decision Q-110
   const DAY = 86400000;
@@ -37,7 +37,8 @@
 
   /*
    * master: { backlog, commits }                       backlog may be null (no backlog.json on master yet)
-   * branches: [{ name, backlog, commits, aheadBy }]    commits: only those not in master, oldest first
+   * branches: [{ name, backlog, commits, aheadBy, base, release }]  commits: only those not in its base (master for
+   *          the branch release, release for agent branches when it exists), oldest first; release: true for `release`
    * commit: { sha, date, message }
    * Returns what every screen shows.
    */
@@ -89,14 +90,17 @@
       return out;
     }).sort((a, b) => a.id.localeCompare(b.id));
 
-    const agents = active.slice().reverse().map((b) => ({
+    const agents = active.filter((b) => !b.release).reverse().map((b) => ({
       name: b.name,
       aheadBy: b.aheadBy,
+      baseName: b.baseName || 'master',
       last: b.last,
       items: [...new Set([...moved.get(b.name), ...b.commits.flatMap((c) => itemsOf(c.message))])].sort()
     }));
 
-    return { items: list, questions: [...questions.values()], agents };
+    const rel = active.find((b) => b.release);
+    const release = rel ? { aheadBy: rel.aheadBy, last: rel.last, items: [...new Set(rel.commits.flatMap((c) => itemsOf(c.message)))].sort() } : null;
+    return { items: list, questions: [...questions.values()], agents, release };
   }
 
   // Why an item is stuck, or null. Only `blocked` and an in-progress item without a commit for 2 days count.
@@ -151,12 +155,12 @@
     return rows;
   }
 
-  // Lead time: created to Done. Build: first In progress to first Owner check. Owner check: first testing to Done.
+  // Lead time: created to Done. Build: first In progress to Ready for release (or to Owner check, before BL-032). Owner check: first testing to Done.
   function times(items) {
     const span = (a, b) => (a && b ? Math.max(0, dayOf(toMs(b)) - dayOf(toMs(a))) : null);
     const pick = (f) => items.map(f).filter((x) => x !== null);
     const lead = pick((it) => (it.status === 'done' ? span(it.created, firstDate(it, 'done')) : null));
-    const build = pick((it) => span(firstDate(it, 'in-progress'), firstDate(it, 'testing')));
+    const build = pick((it) => span(firstDate(it, 'in-progress'), firstDate(it, 'built') || firstDate(it, 'testing')));
     const check = pick((it) => (it.status === 'done' ? span(firstDate(it, 'testing'), firstDate(it, 'done')) : null));
     return {
       lead: { median: median(lead), n: lead.length },

@@ -297,6 +297,30 @@ def run(b):
     check('without backlog.json the dashboard says what is missing', 'no docs/backlog/backlog.json' in page.inner_text('#conveyor'))
     ctx.close()
 
+    # --- releases (BL-032): a release branch, a built item, agent branches made from release ---
+    repo = initial_repo()
+    bk = copy.deepcopy(MASTER_BACKLOG)
+    bk['items'].append(item('BL-009', 'built', 'ready-for-release', '2026-12-12', [('2026-12-12', 'refining'), ('2026-12-14', 'in-progress'), ('2026-12-18', 'built')],
+                           checks=['Open the app on the phone and see the new menu']))
+    repo['contents']['m6'] = bk
+    repo['branches']['release'] = 'r2'
+    repo['compare']['r2'] = [commit('r1', '2026-12-18T09:00:00Z', 'BL-009 Build the menu'), commit('r2', '2026-12-18T10:00:00Z', "Merge branch 'claude/agent-q' into release")]
+    mock['repo'] = repo; mock['requests'] = []
+    ctx, page, errors = open_page(b, token='good')
+    check('built items are in the column Ready for release, between Build and Owner check', column_ids(page, 'ready-for-release') == ['BL-009'] and
+          page.eval_on_selector_all('#conveyor .column', 'els => els.map(e => e.dataset.stage)').index('ready-for-release') == page.eval_on_selector_all('#conveyor .column', 'els => els.map(e => e.dataset.stage)').index('build') + 1)
+    check('commits on the branch release count as iterations', '1 commit' in card(page, 'BL-009').inner_text(), card(page, 'BL-009').inner_text())
+    cmp = [u for u in mock['requests'] if '/compare/' in u]
+    check('release is compared with master, agent branches with release', any('/compare/m6...r2' in u for u in cmp) and any('/compare/r2...x2' in u for u in cmp), cmp)
+    page.click('a[data-tab=agents]')
+    text = page.inner_text('#agents')
+    check('the Agents tab shows what waits for /release, and release is not an agent', 'release: waiting for /release' in text and 'BL-009' in text and 'not in release' in text, text[:400])
+    page.click('a[data-tab=conveyor]'); card(page, 'BL-009').click()
+    check('a built item shows the checks the release will ask', 'Your checks after /release' in page.inner_text('#details') and 'see the new menu' in page.inner_text('#details'))
+    page.click('#details-close')
+    check('no script errors with a release branch', not errors, errors)
+    ctx.close()
+
     # --- the owner's actions (BL-030): each one is a new file in the inbox on master ---
     run_actions(b)
 
@@ -351,7 +375,7 @@ def run_actions(b):
     put = mock['puts'][-1] if mock['puts'] else {}
     check('a passed check is one new file in the inbox on master', len(mock['puts']) == 1 and re.fullmatch(r'\d{8}T\d{6}Z-Q-002-[0-9a-f]{6}\.json', put.get('name', '')) and put['branch'] == 'master', put)
     f = put.get('file', {})
-    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.1.0', f)
+    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.2.0', f)
     check('the commit is named BL-000, so it is not an iteration', put.get('message') == 'BL-000 Dashboard: Q-002 passed', put.get('message'))
     check('after sending it says it is being applied', 'Sent, being applied' in buttons(page, 'Q-002').inner_text() and buttons(page, 'Q-002').locator('button').count() == 0)
 
