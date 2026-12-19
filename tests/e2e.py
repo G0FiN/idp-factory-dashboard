@@ -100,8 +100,12 @@ def answer(route):
     u = urlparse(req.url); path = u.path; qs = parse_qs(u.query); repo = mock['repo']
     base = f'/repos/{REPO}'
     if path == base: return send(200, {'full_name': REPO, 'private': True})
-    if path == base + '/branches':
-        return send(200, [{'name': n, 'commit': {'sha': s}} for n, s in repo['branches'].items()])
+    if mock.get('ratelimit'):  # BL-056: GitHub's request limit is used up
+        return route.fulfill(status=403, content_type='application/json', body='{"message": "API rate limit exceeded"}',
+                             headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'x-ratelimit-remaining', 'x-ratelimit-remaining': '0'})  # GitHub exposes it too
+    if path == base + '/branches':  # pages of per_page, as GitHub answers
+        per, page = int(qs.get('per_page', ['30'])[0]), int(qs.get('page', ['1'])[0])
+        return send(200, [{'name': n, 'commit': {'sha': s}} for n, s in repo['branches'].items()][(page - 1) * per:page * per])
     if path == base + '/commits':
         page = int(qs.get('page', ['1'])[0])
         return send(200, repo['commits'].get(qs['sha'][0], []) if page == 1 else [])
@@ -396,6 +400,23 @@ def run(b):
     check('no script errors with an open item window', not errors, errors)
     ctx.close()
 
+    # --- BL-056: more than 100 branches come over two pages; the request limit keeps the saved data ---
+    repo = initial_repo()
+    for i in range(130): repo['branches'][f'claude/many-{i:03d}'] = 'm3'   # merged branches: nothing of their own
+    del repo['branches']['claude/agent-x']; repo['branches']['claude/zz-last'] = 'x2'  # the agent's branch is on the second page
+    mock['repo'] = repo; mock['requests'].clear()
+    ctx, page, errors = open_page(b, token='good')
+    pages = [u for u in mock['requests'] if '/branches?' in u]
+    check('BL-056 more than 100 branches are read over two pages', len(pages) == 2 and 'page=2' in pages[1], pages)
+    check('BL-056 a branch on the second page counts', 'BL-003' in column_ids(page, 'build') and 'zz-last' in card(page, 'BL-003').inner_text())
+    mock['ratelimit'] = True
+    page.click('#refresh'); page.wait_for_function("document.querySelector('#status').textContent.includes('limit')")
+    check('BL-056 the request limit is named and the saved data stays', 'GitHub request limit reached' in page.inner_text('#status') and card(page, 'BL-001').count() == 1, page.inner_text('#status'))
+    mock['ratelimit'] = False
+    page.click('#refresh'); page.wait_for_function("!document.querySelector('#status').textContent.includes('limit')")
+    check('BL-056 after the limit the next refresh works again', 'limit' not in page.inner_text('#status') and not errors, [page.inner_text('#status'), errors])
+    ctx.close()
+
     # --- the owner's actions (BL-030): each one is a new file in the inbox on master ---
     run_actions(b)
 
@@ -594,6 +615,12 @@ def run_actions(b):
     ctx.close()
     mock['tokens']['readonly'] = 'read'
 
+
+# BL-056: the dashboard's numbers, tested directly (tests/model_check.js, Node)
+import subprocess
+unit = subprocess.run(['node', 'tests/model_check.js'], capture_output=True, text=True, timeout=60)
+for line in [l for l in unit.stdout.splitlines() if l.startswith(('PASS ', 'FAIL '))]: check(line[5:], line.startswith('PASS '))
+check('BL-056 the model checks ran to their end', unit.returncode == 0 and unit.stdout.strip().endswith('checks passed'), unit.stderr[-300:])
 
 # BL-051: every file the page loads carries the current version, so a new version never mixes with an old one
 loaded = ['styles.css', 'model.js', 'github.js', 'app.js', 'sw.js']

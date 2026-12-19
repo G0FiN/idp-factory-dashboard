@@ -40,6 +40,7 @@ Plain HTML, CSS and JavaScript, no build step and no libraries.
 python3 -m http.server 8080          # then open http://localhost:8080
 pip install playwright && playwright install chromium
 python3 tests/e2e.py                 # checks against a mock GitHub API
+node tests/model_check.js            # only the numbers of model.js (tests/e2e.py runs it too)
 ```
 
 When a file the browser loads changes, raise the version in every file's first line, the `?v=` addresses in `index.html` and `sw.js`, the cache name in `sw.js` and `VERSION` in `app.js`.
