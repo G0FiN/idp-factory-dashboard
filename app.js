@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.3.7 */
+/* factory-dashboard-v1.3.8 */
 (function () {
   'use strict';
 
-  const VERSION = '1.3.7';
+  const VERSION = '1.3.8';
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
@@ -306,6 +306,18 @@
     const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#waiting textarea');
     if (!typing) renderWaiting(view);
     renderThroughput(view);
+    refreshDetails(view);
+  }
+
+  // BL-052: an open item window follows the new data, unless the owner is typing in it (a draft is kept anyway)
+  let detailsId = null;
+  function refreshDetails(view) {
+    const dlg = $('details');
+    if (!dlg.open || !detailsId) return;
+    const el = document.activeElement;
+    if (el && el.closest && el.closest('#details textarea')) return;
+    const it = view.items.find((x) => x.id === detailsId);
+    if (it) openDetails(it, view, true);
   }
 
   function emptyNote(text) { return h('p', { class: 'empty' }, text); }
@@ -507,7 +519,8 @@
   }
   function hideTooltip() { $('tooltip').hidden = true; }
 
-  function openDetails(it, view) {
+  function openDetails(it, view, keepScroll) {
+    detailsId = it.id;
     const q = new Map(view.questions.map((x) => [x.id, x]));
     $('details-title').textContent = `${it.id} ${it.title}`;
     $('details-content').replaceChildren(...[
@@ -532,7 +545,7 @@
       h('ul', { class: 'log' }, (it.log || []).map((l) => h('li', null, h('span', { class: 'muted' }, l.date), ' ', l.text))),
       h('p', null, h('a', { href: repoUrl(it.file, it.via), target: '_blank', rel: 'noopener' }, 'Open the item on GitHub'))].filter(Boolean));
     const dlg = $('details');
-    $('details-content').scrollTop = 0;
+    if (!keepScroll) $('details-content').scrollTop = 0;
     if (dlg.open) return; // a dependency opened from the details replaces them
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
   }
@@ -603,6 +616,7 @@
     $('settings-close').addEventListener('click', () => showTab(currentTab()));
     $('forget').addEventListener('click', forget);
     $('details-close').addEventListener('click', () => $('details').close());
+    $('details').addEventListener('close', () => { detailsId = null; });
     $('details').addEventListener('click', (e) => { if (e.target === $('details')) $('details').close(); });
     localStorage.removeItem(TAB_KEY); // the last tab is no longer remembered (BL-039)
     window.addEventListener('hashchange', () => { if (state.token) showTab(currentTab()); });

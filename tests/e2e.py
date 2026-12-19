@@ -379,6 +379,23 @@ def run(b):
     check('no script errors with dependencies', not errors, errors)
     ctx.close()
 
+    # --- BL-052: an open item window follows a refresh and keeps a half-typed answer ---
+    repo = initial_repo(); repo['branches'] = {'master': 'm6'}; mock['repo'] = repo
+    ctx, page, errors = open_page(b, token='good')
+    card(page, 'BL-002').click()
+    page.locator('#details .q-actions[data-q="Q-002"] button', has_text='Feedback').click()
+    page.fill('#details textarea', 'Half typed'); page.locator('#details-title').click()
+    moved = copy.deepcopy(MASTER_BACKLOG); x = next(i for i in moved['items'] if i['id'] == 'BL-002')
+    x.update(status='done', stage='done'); x['log'].insert(0, {'date': '2026-12-19', 'text': 'checked by the owner. Status: `done`.'})
+    repo['branches']['master'] = 'm10'; repo['commits']['m10'] = [commit('m10', '2026-12-19T11:30:00Z', 'BL-002 Done')] + repo['commits']['m6']; repo['contents']['m10'] = moved
+    page.evaluate("document.getElementById('refresh').click()")  # the automatic refresh, while the window covers the page
+    page.wait_for_function("document.querySelector('#details-content').textContent.includes('checked by the owner')")
+    check('BL-052 an open item window shows the new stage and log after a refresh', 'Done' in page.inner_text('#details-content') and page.is_visible('#details'), page.inner_text('#details-content'))
+    check('BL-052 a half-typed answer in it survives the refresh', page.locator('#details textarea').count() == 1 and page.input_value('#details textarea') == 'Half typed')
+    page.click('#details-close')
+    check('no script errors with an open item window', not errors, errors)
+    ctx.close()
+
     # --- the owner's actions (BL-030): each one is a new file in the inbox on master ---
     run_actions(b)
 
