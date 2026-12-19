@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.github.com; img-src 'self' data:; style-src 'self'; script-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#10141f">
+  <title>Factory dashboard</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css?v=1.0.0">
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <div>
+        <h1>Factory dashboard</h1>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="refresh" type="button" aria-label="Refresh" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+        </button>
+        <button class="icon-btn" id="settings-btn" type="button" aria-label="Settings" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section id="token-view" class="panel" hidden>
+        <h2>Connect to the repository</h2>
+        <p>The dashboard reads the private repository <strong id="repo-name"></strong> with your own GitHub token. The token stays on this device and is sent only to <code>api.github.com</code>.</p>
+        <ol class="steps">
+          <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub, Settings, Developer settings, Fine-grained tokens, Generate new token</a>.</li>
+          <li>Name it, for example <em>Factory dashboard</em>, and choose an expiry date.</li>
+          <li>Repository access: <strong>Only select repositories</strong>, then <strong id="repo-name-2"></strong>.</li>
+          <li>Permissions, Repository: <strong>Contents: Read and write</strong> (Metadata: Read-only is added by GitHub).</li>
+          <li>Generate the token, copy it and paste it here.</li>
+        </ol>
+        <form id="token-form" autocomplete="off">
+          <label for="token-input">Token</label>
+          <input id="token-input" type="password" inputmode="text" spellcheck="false" placeholder="github_pat_..." required>
+          <button class="primary" type="submit">Check and save</button>
+          <p class="form-error" id="token-error" role="alert"></p>
+        </form>
+      </section>
+
+      <nav class="tabs" id="tabs" aria-label="Views" hidden>
+        <a href="#conveyor" data-tab="conveyor">Conveyor</a>
+        <a href="#agents" data-tab="agents">Agents</a>
+        <a href="#stuck" data-tab="stuck">Stuck <span class="count" id="count-stuck"></span></a>
+        <a href="#waiting" data-tab="waiting">Waiting for you <span class="count" id="count-waiting"></span></a>
+        <a href="#throughput" data-tab="throughput">Throughput</a>
+      </nav>
+
+      <section id="conveyor" class="view" hidden></section>
+      <section id="agents" class="view" hidden></section>
+      <section id="stuck" class="view" hidden></section>
+      <section id="waiting" class="view" hidden></section>
+      <section id="throughput" class="view" hidden></section>
+
+      <section id="settings" class="panel" hidden>
+        <h2>Settings</h2>
+        <p>Repository: <strong id="repo-name-3"></strong></p>
+        <p class="muted">Version <span id="version"></span></p>
+        <button class="danger" id="forget" type="button">Forget token</button>
+        <p class="muted">Removes the token and the saved data from this device. To stop the token everywhere, revoke it on GitHub.</p>
+        <button id="settings-close" type="button">Back</button>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="details" aria-labelledby="details-title">
+    <div class="dialog-body">
+      <h2 id="details-title"></h2>
+      <div id="details-content"></div>
+      <button id="details-close" type="button">Close</button>
+    </div>
+  </dialog>
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+  <script src="model.js?v=1.0.0"></script>
+  <script src="github.js?v=1.0.0"></script>
+  <script src="app.js?v=1.0.0"></script>
+</body>
+</html>

@@ -1,0 +1,169 @@
+/* factory-dashboard-v1.0.0 */
+// Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
+// The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
+(function (root) {
+  'use strict';
+
+  const STAGES = ['intake', 'refinement', 'ready-to-plan', 'queue', 'build', 'owner-check', 'done'];
+  const OUT = ['parked', 'rejected'];
+  const STAGE_NAMES = {
+    intake: 'Intake', refinement: 'Refinement', 'ready-to-plan': 'Ready to plan', queue: 'Queue',
+    build: 'Build', 'owner-check': 'Owner check', done: 'Done', parked: 'Parked', rejected: 'Rejected', unknown: 'Unknown'
+  };
+  const STUCK_DAYS = 2; // RULES.md section 6, owner's decision Q-110
+  const DAY = 86400000;
+  const ITEM = /\bBL-\d{3}\b/g;
+
+  const toMs = (iso) => Date.parse(iso.length === 10 ? iso + 'T00:00:00Z' : iso);
+  const dayOf = (ms) => Math.floor(ms / DAY);
+  // Whole days from a date (or a time) until now, by UTC calendar days
+  const daysSince = (iso, now) => Math.max(0, dayOf(now) - dayOf(toMs(iso)));
+
+  // Only the first line of a commit message names the items (RULES.md section 5)
+  function itemsOf(message) {
+    return [...new Set((String(message).split('\n')[0].match(ITEM) || []))];
+  }
+
+  function median(values) {
+    if (!values.length) return null;
+    const v = [...values].sort((a, b) => a - b), m = Math.floor(v.length / 2);
+    return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+  }
+
+  function firstDate(item, status) {
+    const t = (item.transitions || []).find((x) => x.status === status);
+    return t ? t.date : null;
+  }
+
+  /*
+   * master: { backlog, commits }                       backlog may be null (no backlog.json on master yet)
+   * branches: [{ name, backlog, commits, aheadBy }]    commits: only those not in master, oldest first
+   * commit: { sha, date, message }
+   * Returns what every screen shows.
+   */
+  function combine(master, branches, now) {
+    const items = new Map();
+    const questions = new Map();
+    for (const it of (master.backlog && master.backlog.items) || []) items.set(it.id, { ...it, via: null });
+    for (const q of (master.backlog && master.backlog.questions) || []) questions.set(q.id, { ...q });
+
+    // A branch only counts while it has work that is not in master. The log only grows (RULES.md section 3),
+    // so a branch shows its version of an item only when its log is longer: an old branch never turns an item back.
+    const active = branches.filter((b) => b.aheadBy > 0)
+      .map((b) => ({ ...b, last: b.commits.length ? b.commits[b.commits.length - 1] : null }))
+      .sort((a, b) => (a.last ? toMs(a.last.date) : 0) - (b.last ? toMs(b.last.date) : 0));
+    const moved = new Map(active.map((b) => [b.name, []]));
+    for (const b of active) {
+      for (const it of (b.backlog && b.backlog.items) || []) {
+        const base = items.get(it.id);
+        if (!base || (it.log || []).length > (base.log || []).length) {
+          items.set(it.id, { ...it, via: b.name });
+          moved.get(b.name).push(it.id);
+        }
+      }
+      for (const q of (b.backlog && b.backlog.questions) || []) {
+        const base = questions.get(q.id);
+        if (!base || (base.status === 'open' && q.status !== 'open')) questions.set(q.id, { ...q });
+      }
+    }
+
+    // Iterations: commits that name the item, in master and in the branches, each commit once
+    const seen = new Set(), counts = new Map();
+    const count = (c) => {
+      if (seen.has(c.sha)) return;
+      seen.add(c.sha);
+      for (const id of itemsOf(c.message)) {
+        const e = counts.get(id) || { n: 0, last: null };
+        e.n += 1;
+        if (!e.last || toMs(c.date) > toMs(e.last)) e.last = c.date;
+        counts.set(id, e);
+      }
+    };
+    (master.commits || []).forEach(count);
+    active.forEach((b) => b.commits.forEach(count));
+
+    const list = [...items.values()].map((it) => {
+      const c = counts.get(it.id) || { n: 0, last: null };
+      const out = { ...it, commits: c.n, lastCommit: c.last, daysOnStage: it.stage_since ? daysSince(it.stage_since, now) : null };
+      out.stuck = stuckReason(out, now);
+      return out;
+    }).sort((a, b) => a.id.localeCompare(b.id));
+
+    const agents = active.slice().reverse().map((b) => ({
+      name: b.name,
+      aheadBy: b.aheadBy,
+      last: b.last,
+      items: [...new Set([...moved.get(b.name), ...b.commits.flatMap((c) => itemsOf(c.message))])].sort()
+    }));
+
+    return { items: list, questions: [...questions.values()], agents };
+  }
+
+  // Why an item is stuck, or null. Only `blocked` and an in-progress item without a commit for 2 days count.
+  function stuckReason(item, now) {
+    if (item.blocked) return 'Blocked: ' + item.blocked;
+    if (item.status !== 'in-progress') return null;
+    const since = [item.lastCommit, item.stage_since].filter(Boolean).sort((a, b) => toMs(b) - toMs(a))[0];
+    if (!since) return null;
+    const days = daysSince(since, now);
+    return days >= STUCK_DAYS ? `No commit for ${days} days` : null;
+  }
+
+  function byStage(items) {
+    const out = {};
+    for (const s of [...STAGES, ...OUT, 'unknown']) out[s] = [];
+    for (const it of items) (out[it.stage] || out.unknown).push(it);
+    for (const s of Object.keys(out)) {
+      out[s].sort((a, b) => (a.priority ?? 1e9) - (b.priority ?? 1e9) || a.id.localeCompare(b.id));
+    }
+    return out;
+  }
+
+  function waiting(questions, now) {
+    return questions.filter((q) => q.status === 'open')
+      .map((q) => ({ ...q, ageDays: q.asked ? daysSince(q.asked, now) : null }))
+      .sort((a, b) => (b.ageDays ?? -1) - (a.ageDays ?? -1) || a.id.localeCompare(b.id));
+  }
+
+  // Monday 00:00 UTC of the week of a time
+  function weekStart(ms) {
+    const d = dayOf(ms), weekday = (new Date(d * DAY).getUTCDay() + 6) % 7;
+    return (d - weekday) * DAY;
+  }
+
+  // Items per week that first reached Owner check (testing) and Done, for the last `weeks` weeks, oldest first
+  function throughput(items, now, weeks = 8) {
+    const current = weekStart(now);
+    const rows = [];
+    for (let i = weeks - 1; i >= 0; i--) {
+      const start = current - i * 7 * DAY;
+      rows.push({ week: new Date(start).toISOString().slice(0, 10), testing: 0, done: 0 });
+    }
+    const index = new Map(rows.map((r, i) => [r.week, i]));
+    for (const it of items) {
+      for (const status of ['testing', 'done']) {
+        const date = firstDate(it, status);
+        if (!date) continue;
+        const i = index.get(new Date(weekStart(toMs(date))).toISOString().slice(0, 10));
+        if (i !== undefined) rows[i][status] += 1;
+      }
+    }
+    return rows;
+  }
+
+  // Lead time: created to Done. Build: first In progress to first Owner check. Owner check: first testing to Done.
+  function times(items) {
+    const span = (a, b) => (a && b ? Math.max(0, dayOf(toMs(b)) - dayOf(toMs(a))) : null);
+    const pick = (f) => items.map(f).filter((x) => x !== null);
+    const lead = pick((it) => (it.status === 'done' ? span(it.created, firstDate(it, 'done')) : null));
+    const build = pick((it) => span(firstDate(it, 'in-progress'), firstDate(it, 'testing')));
+    const check = pick((it) => (it.status === 'done' ? span(firstDate(it, 'testing'), firstDate(it, 'done')) : null));
+    return {
+      lead: { median: median(lead), n: lead.length },
+      build: { median: median(build), n: build.length },
+      check: { median: median(check), n: check.length }
+    };
+  }
+
+  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median };
+})(typeof window !== 'undefined' ? window : globalThis);

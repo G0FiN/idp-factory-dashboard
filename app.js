@@ -1,0 +1,382 @@
+/* factory-dashboard-v1.0.0 */
+(function () {
+  'use strict';
+
+  const VERSION = '1.0.0';
+  const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
+  const DATA_KEY = 'idp_factory_dashboard_data_v1';
+  const TAB_KEY = 'idp_factory_dashboard_tab_v1';
+  const REFRESH_MS = 60000;
+  const TABS = ['conveyor', 'agents', 'stuck', 'waiting', 'throughput'];
+  const KIND = { question: 'Question', decision: 'Decision', action: 'Action', verify: 'Check' };
+  const { Model, GitHub } = window;
+
+  const $ = (id) => document.getElementById(id);
+  const state = { token: null, raw: null, savedAt: null, loading: false, error: null, offline: false, lastTry: 0 };
+
+  // Every text from the repository goes in as text, never as HTML
+  function h(tag, props, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : String(c));
+    return el;
+  }
+  const svg = (tag, attrs) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+    return el;
+  };
+
+  function ago(ms, now = Date.now()) {
+    const min = Math.round((now - ms) / 60000);
+    if (min < 1) return 'just now';
+    if (min < 60) return `${min} min ago`;
+    const hours = Math.round(min / 60);
+    if (hours < 48) return `${hours} h ago`;
+    return `${Math.round(hours / 24)} days ago`;
+  }
+  const days = (n) => (n === null || n === undefined ? '-' : n === 1 ? '1 day' : `${n} days`);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const repoUrl = (path, ref) => `https://github.com/${GitHub.REPO}/blob/${encodeURIComponent(ref || GitHub.BASE).replace(/%2F/g, '/')}/${path}`;
+
+  // ---------- storage ----------
+  function save() {
+    try { localStorage.setItem(DATA_KEY, JSON.stringify({ raw: state.raw, savedAt: state.savedAt })); } catch (e) { /* full: keep it in memory */ }
+  }
+  function restore() {
+    try {
+      const d = JSON.parse(localStorage.getItem(DATA_KEY) || 'null');
+      if (d && d.raw) { state.raw = d.raw; state.savedAt = d.savedAt; }
+    } catch (e) { /* ignore a broken copy */ }
+  }
+
+  // ---------- screens ----------
+  function showOnly(id) {
+    for (const s of ['token-view', 'settings', ...TABS]) $(s).hidden = s !== id;
+    $('tabs').hidden = !TABS.includes(id);
+    $('refresh').hidden = $('settings-btn').hidden = id === 'token-view';
+  }
+
+  function currentTab() {
+    const fromHash = location.hash.slice(1);
+    if (TABS.includes(fromHash)) return fromHash;
+    const saved = localStorage.getItem(TAB_KEY);
+    return TABS.includes(saved) ? saved : 'conveyor';
+  }
+
+  function showTab(tab) {
+    showOnly(tab);
+    localStorage.setItem(TAB_KEY, tab);
+    if (tab === 'throughput' && state.raw) renderThroughput(data()); // the chart takes the width it now has
+    for (const a of $('tabs').querySelectorAll('a')) a.setAttribute('aria-current', a.dataset.tab === tab ? 'page' : 'false');
+  }
+
+  function showTokenView(message) {
+    showOnly('token-view');
+    $('token-error').textContent = message || '';
+    renderStatus();
+  }
+
+  function renderStatus() {
+    const el = $('status');
+    if (!state.token) { el.textContent = 'Not connected'; return; }
+    if (state.loading && !state.raw) { el.textContent = 'Loading...'; return; }
+    const parts = [];
+    if (state.savedAt) parts.push('Updated ' + ago(state.savedAt));
+    if (state.offline) parts.push('offline, showing saved data');
+    else if (state.error) parts.push(state.error);
+    if (state.loading) parts.push('refreshing...');
+    el.textContent = parts.join(' · ') || 'Loading...';
+    el.classList.toggle('warn', !!(state.offline || state.error));
+  }
+
+  function data() {
+    const raw = state.raw;
+    const view = Model.combine(raw.master, raw.branches, Date.now());
+    view.noBacklog = !raw.master.backlog && !raw.branches.some((b) => b.aheadBy > 0 && b.backlog);
+    return view;
+  }
+
+  function render() {
+    renderStatus();
+    if (!state.raw) return;
+    const view = data();
+    renderConveyor(view);
+    renderAgents(view);
+    renderStuck(view);
+    renderWaiting(view);
+    renderThroughput(view);
+  }
+
+  function emptyNote(text) { return h('p', { class: 'empty' }, text); }
+
+  function badge(cls, label, title) { return h('span', { class: 'badge ' + cls, title }, label); }
+
+  function card(it, view) {
+    const meta = [];
+    if (it.daysOnStage !== null) meta.push(days(it.daysOnStage) + ' on stage');
+    meta.push(plural(it.commits, 'commit'));
+    const open = it.open_questions || [];
+    return h('button', { class: 'card' + (it.stuck ? ' is-stuck' : ''), type: 'button', 'data-id': it.id, onclick: () => openDetails(it, view) },
+      h('span', { class: 'card-id' }, it.id),
+      h('span', { class: 'card-title' }, it.title),
+      h('span', { class: 'card-meta' }, meta.join(' · ')),
+      h('span', { class: 'badges' },
+        it.stuck ? badge('critical', '⚠ ' + (it.blocked ? 'Blocked' : 'Stuck'), it.stuck) : null,
+        open.length ? badge('warning', '? ' + plural(open.length, 'open point')) : null,
+        it.via ? badge('branch', '⎇ ' + it.via.replace(/^claude\//, ''), 'Status from the branch ' + it.via) : null,
+        it.priority ? badge('plain', 'P' + it.priority, 'Priority ' + it.priority) : null));
+  }
+
+  function renderConveyor(view) {
+    const stages = Model.byStage(view.items);
+    const root = $('conveyor');
+    root.replaceChildren();
+    if (view.noBacklog) {
+      root.append(emptyNote(`No backlog data yet: ${GitHub.REPO} has no docs/backlog/backlog.json on ${GitHub.BASE} or on an agent branch.`));
+      return;
+    }
+    const board = h('div', { class: 'board' });
+    for (const s of Model.STAGES) {
+      board.append(h('div', { class: 'column', 'data-stage': s },
+        h('h2', { class: 'column-head' }, Model.STAGE_NAMES[s], h('span', { class: 'count' }, String(stages[s].length))),
+        stages[s].length ? stages[s].map((it) => card(it, view)) : h('p', { class: 'empty small' }, 'Empty')));
+    }
+    root.append(board);
+    const out = [...Model.OUT, 'unknown'].filter((s) => stages[s].length);
+    if (out.length) {
+      root.append(h('details', { class: 'out' },
+        h('summary', null, 'Out of the conveyor: ' + out.map((s) => `${Model.STAGE_NAMES[s]} ${stages[s].length}`).join(', ')),
+        h('div', { class: 'list' }, out.flatMap((s) => stages[s].map((it) => card(it, view))))));
+    }
+  }
+
+  function renderAgents(view) {
+    const root = $('agents');
+    root.replaceChildren();
+    if (!view.agents.length) { root.append(emptyNote('No agent is working right now: no claude/* branch has commits that are not in ' + GitHub.BASE + '.')); return; }
+    for (const a of view.agents) {
+      const last = a.last ? Date.parse(a.last.date) : null;
+      root.append(h('article', { class: 'row' },
+        h('h2', { class: 'row-title' }, a.name),
+        h('p', { class: 'muted' }, `${plural(a.aheadBy, 'commit')} not in ${GitHub.BASE}` + (last ? ` · last ${ago(last)}` : '')),
+        a.last ? h('p', { class: 'commit' }, a.last.message.split('\n')[0]) : null,
+        h('div', { class: 'chips' }, a.items.length ? a.items.map((id) => {
+          const it = view.items.find((x) => x.id === id);
+          return h('button', { class: 'chip', type: 'button', onclick: it ? () => openDetails(it, view) : null },
+            id + (it ? ' · ' + Model.STAGE_NAMES[it.stage] : ''));
+        }) : h('span', { class: 'muted' }, 'No item named in its commits'))));
+    }
+  }
+
+  function renderStuck(view) {
+    const root = $('stuck');
+    const stuck = view.items.filter((it) => it.stuck);
+    $('count-stuck').textContent = stuck.length ? String(stuck.length) : '';
+    root.replaceChildren(h('p', { class: 'muted intro' }, `Blocked items, and items in Build without a commit for ${Model.STUCK_DAYS} days.`));
+    if (!stuck.length) { root.append(emptyNote('Nothing is stuck.')); return; }
+    for (const it of stuck) {
+      root.append(h('article', { class: 'row is-stuck' },
+        h('h2', { class: 'row-title' }, `${it.id} ${it.title}`),
+        h('p', null, badge('critical', '⚠ ' + (it.blocked ? 'Blocked' : 'Stuck')), ' ', it.stuck),
+        h('p', { class: 'muted' }, `${Model.STAGE_NAMES[it.stage]} · ${plural(it.commits, 'commit')}` + (it.branch ? ` · ${it.branch}` : '')),
+        h('button', { class: 'link', type: 'button', onclick: () => openDetails(it, view) }, 'Details')));
+    }
+  }
+
+  function renderWaiting(view) {
+    const root = $('waiting');
+    const open = Model.waiting(view.questions, Date.now());
+    $('count-waiting').textContent = open.length ? String(open.length) : '';
+    root.replaceChildren(h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, oldest first.'));
+    if (!open.length) { root.append(emptyNote('Nothing is waiting for you.')); return; }
+    const list = h('ol', { class: 'questions' });
+    for (const q of open) {
+      list.append(h('li', null,
+        h('div', { class: 'q-head' },
+          h('a', { href: repoUrl('docs/backlog/QUESTIONS.md') + '#' + q.id.toLowerCase(), target: '_blank', rel: 'noopener' }, q.id),
+          badge('plain', KIND[q.kind] || q.kind), h('span', { class: 'muted' }, q.item),
+          h('span', { class: 'muted age' }, q.ageDays === null ? '' : q.ageDays === 0 ? 'asked today' : `asked ${days(q.ageDays)} ago`)),
+        h('p', null, q.title)));
+    }
+    root.append(list);
+  }
+
+  function stat(label, value, note) {
+    return h('div', { class: 'stat' }, h('span', { class: 'stat-label' }, label), h('span', { class: 'stat-value' }, value), note ? h('span', { class: 'stat-note' }, note) : null);
+  }
+
+  function renderThroughput(view) {
+    const root = $('throughput');
+    const rows = Model.throughput(view.items, Date.now(), 8);
+    const t = Model.times(view.items);
+    const medianText = (x) => (x.median === null ? '-' : days(Math.round(x.median * 10) / 10));
+    root.replaceChildren(
+      h('div', { class: 'stats' },
+        stat('Done', String(view.items.filter((it) => it.status === 'done').length), 'items in total'),
+        stat('Lead time', medianText(t.lead), `median, created to Done, n=${t.lead.n}`),
+        stat('Build', medianText(t.build), `median, In progress to Owner check, n=${t.build.n}`),
+        stat('Owner check', medianText(t.check), `median, Owner check to Done, n=${t.check.n}`)),
+      chart(rows));
+  }
+
+  // Grouped bars: items per week that reached Owner check and Done. Table view for exact numbers.
+  function chart(rows) {
+    const series = [['testing', 'Reached Owner check'], ['done', 'Reached Done']];
+    const wrap = h('figure', { class: 'chart' });
+    const max = Math.max(1, ...rows.flatMap((r) => [r.testing, r.done]));
+    const W = Math.round(Math.min(640, Math.max(300, ($('throughput').clientWidth || 640) - 28))), H = 220, L = 32, B = 28, T = 12, plotH = H - B - T, plotW = W - L - 8;
+    const group = plotW / rows.length, bar = Math.min(18, Math.max(4, group / 3 - 2)), y = (v) => T + plotH - (v / max) * plotH;
+    const step = max <= 5 ? 1 : Math.ceil(max / 4);
+    const box = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Items per week that reached Owner check and Done, last 8 weeks' });
+    for (let v = 0; v <= max; v += step) {
+      box.append(svg('line', { x1: L, x2: W - 8, y1: y(v), y2: y(v), class: v ? 'grid' : 'axis' }));
+      const label = svg('text', { x: L - 6, y: y(v) + 4, class: 'tick', 'text-anchor': 'end' }); label.textContent = v; box.append(label);
+    }
+    const week = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    rows.forEach((r, i) => {
+      const x0 = L + i * group + group / 2 - bar - 1;
+      series.forEach(([key], s) => {
+        if (!r[key]) return;
+        const x = x0 + s * (bar + 2), top = y(r[key]), bottom = y(0), rad = Math.min(4, bottom - top);
+        box.append(svg('path', { class: 'bar s' + (s + 1), d: `M${x},${bottom}V${top + rad}Q${x},${top} ${x + rad},${top}H${x + bar - rad}Q${x + bar},${top} ${x + bar},${top + rad}V${bottom}Z` }));
+      });
+      if (group >= 56 || (rows.length - 1 - i) % 2 === 0) {
+        const label = svg('text', { x: L + i * group + group / 2, y: H - 8, class: 'tick', 'text-anchor': 'middle' }); label.textContent = week(r.week); box.append(label);
+      }
+      const hit = svg('rect', { x: L + i * group, y: T, width: group, height: plotH, class: 'hit', tabindex: 0, 'aria-label': `Week of ${week(r.week)}: ${r.testing} reached Owner check, ${r.done} reached Done` });
+      const show = (ev) => tooltip(ev, hit, `Week of ${week(r.week)}`, series.map(([k, name], s) => [name, r[k], s + 1]));
+      hit.addEventListener('pointermove', show); hit.addEventListener('focus', show);
+      hit.addEventListener('pointerleave', hideTooltip); hit.addEventListener('blur', hideTooltip);
+      box.append(hit);
+    });
+    const legend = h('div', { class: 'legend' }, series.map(([, name], s) => h('span', null, h('i', { class: 'swatch s' + (s + 1) }), name)));
+    const table = h('table', { class: 'table', hidden: true },
+      h('thead', null, h('tr', null, h('th', null, 'Week of'), series.map(([, n]) => h('th', null, n)))),
+      h('tbody', null, rows.map((r) => h('tr', null, h('td', null, week(r.week)), h('td', null, String(r.testing)), h('td', null, String(r.done))))));
+    const toggle = h('button', { class: 'link', type: 'button', onclick: () => {
+      table.hidden = !table.hidden; box.style.display = table.hidden ? '' : 'none';
+      toggle.textContent = table.hidden ? 'Show as table' : 'Show as chart';
+    } }, 'Show as table');
+    wrap.append(h('figcaption', null, 'Items per week, last 8 weeks', toggle), legend, box, table);
+    return wrap;
+  }
+
+  function tooltip(ev, target, title, lines) {
+    const tip = $('tooltip');
+    tip.replaceChildren(h('strong', null, title), ...lines.map(([name, v, s]) => h('div', null, h('i', { class: 'swatch s' + s }), `${name}: ${v}`)));
+    tip.hidden = false;
+    const r = target.getBoundingClientRect();
+    const x = ev && ev.clientX ? ev.clientX : r.left + r.width / 2;
+    tip.style.left = Math.min(window.innerWidth - tip.offsetWidth - 8, Math.max(8, x - tip.offsetWidth / 2)) + 'px';
+    tip.style.top = Math.max(8, r.top - tip.offsetHeight - 8) + 'px';
+  }
+  function hideTooltip() { $('tooltip').hidden = true; }
+
+  function openDetails(it, view) {
+    const q = new Map(view.questions.map((x) => [x.id, x]));
+    $('details-title').textContent = `${it.id} ${it.title}`;
+    $('details-content').replaceChildren(
+      h('p', null, badge('plain', Model.STAGE_NAMES[it.stage]), ' ', `status ${it.status}`, it.via ? ` on ${it.via}` : '', it.daysOnStage !== null ? ` · ${days(it.daysOnStage)} on stage` : ''),
+      it.stuck ? h('p', null, badge('critical', '⚠ ' + (it.blocked ? 'Blocked' : 'Stuck')), ' ', it.stuck) : null,
+      h('p', { class: 'muted' }, `${plural(it.commits, 'commit')}` + (it.lastCommit ? `, last ${ago(Date.parse(it.lastCommit))}` : '') + (it.branch ? ` · branch ${it.branch}` : '') + ((it.depends_on || []).length ? ` · depends on ${it.depends_on.join(', ')}` : '')),
+      (it.open_questions || []).length ? h('div', null, h('h3', null, 'Waiting for you'),
+        h('ul', null, it.open_questions.map((id) => h('li', null, `${id}: ${(q.get(id) || {}).title || ''}`)))) : null,
+      h('h3', null, 'Log'),
+      h('ul', { class: 'log' }, (it.log || []).map((l) => h('li', null, h('span', { class: 'muted' }, l.date), ' ', l.text))),
+      h('p', null, h('a', { href: repoUrl(it.file, it.via), target: '_blank', rel: 'noopener' }, 'Open the item on GitHub')));
+    const dlg = $('details');
+    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+  }
+
+  // ---------- loading ----------
+  async function refresh() {
+    if (!state.token || state.loading) return;
+    state.loading = true; state.lastTry = Date.now(); renderStatus();
+    try {
+      state.raw = await GitHub.load(state.token, state.raw);
+      state.savedAt = Date.now(); state.error = null; state.offline = false;
+      save();
+      if (!$('token-view').hidden) showTab(currentTab());
+      render();
+    } catch (e) {
+      if (e instanceof GitHub.AuthError || e instanceof GitHub.AccessError) {
+        state.loading = false;
+        showTokenView(e.message + ' Paste a new token.');
+        return;
+      }
+      state.offline = !!e.offline;
+      state.error = e.offline ? null : e.message;
+      render();
+    } finally {
+      state.loading = false; renderStatus();
+    }
+  }
+
+  async function submitToken(ev) {
+    ev.preventDefault();
+    const value = $('token-input').value.trim();
+    const button = ev.target.querySelector('button');
+    $('token-error').textContent = '';
+    button.disabled = true; button.textContent = 'Checking...';
+    try {
+      await GitHub.checkToken(value);
+      if (value !== state.token) { state.raw = null; state.savedAt = null; localStorage.removeItem(DATA_KEY); }
+      state.token = value;
+      localStorage.setItem(TOKEN_KEY, value);
+      $('token-input').value = '';
+      showTab(currentTab());
+      await refresh();
+    } catch (e) {
+      $('token-error').textContent = e.offline ? 'No connection to GitHub. Try again when you are online.' : e.message;
+    } finally {
+      button.disabled = false; button.textContent = 'Check and save';
+    }
+  }
+
+  function forget() {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(DATA_KEY);
+    Object.assign(state, { token: null, raw: null, savedAt: null, error: null, offline: false });
+    for (const t of TABS) $(t).replaceChildren();
+    showTokenView('The token was removed from this device.');
+  }
+
+  function start() {
+    for (const id of ['repo-name', 'repo-name-2', 'repo-name-3']) $(id).textContent = GitHub.REPO;
+    $('version').textContent = VERSION;
+    $('token-form').addEventListener('submit', submitToken);
+    $('refresh').addEventListener('click', refresh);
+    $('settings-btn').addEventListener('click', () => showOnly('settings'));
+    $('settings-close').addEventListener('click', () => showTab(currentTab()));
+    $('forget').addEventListener('click', forget);
+    $('details-close').addEventListener('click', () => $('details').close());
+    $('details').addEventListener('click', (e) => { if (e.target === $('details')) $('details').close(); });
+    // Saved at the tap itself, so a reload right after it still opens this tab
+    $('tabs').addEventListener('click', (e) => { const a = e.target.closest('a[data-tab]'); if (a) localStorage.setItem(TAB_KEY, a.dataset.tab); });
+    window.addEventListener('hashchange', () => { if (state.token) showTab(currentTab()); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Date.now() - state.lastTry > 15000) refresh();
+    });
+    setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, REFRESH_MS);
+    setInterval(renderStatus, 30000);
+    let resized = 0;
+    window.addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (state.raw && !$('throughput').hidden) renderThroughput(data()); }, 200); });
+
+    state.token = localStorage.getItem(TOKEN_KEY);
+    if (!state.token) { showTokenView(); return; }
+    restore();
+    showTab(currentTab());
+    render();
+    refresh();
+  }
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  start();
+})();
