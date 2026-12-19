@@ -1,6 +1,6 @@
 # Factory dashboard
 
-The control room of the IDP Tracker "software factory": a PWA that shows, close to real time, the backlog of [G0FiN/idp-tracker](https://github.com/G0FiN/idp-tracker) as a conveyor.
+The control room of the IDP Tracker "software factory": a PWA that shows, close to real time, the backlog of [G0FiN/idp-tracker-source](https://github.com/G0FiN/idp-tracker-source) (private; the app itself is published from the public G0FiN/idp-tracker) as a conveyor.
 
 - **Conveyor**: a column per stage (Intake, Refinement, Ready to plan, Queue, Build, Owner check, Done), cards with days on the stage, commits (iterations), open points, the agent branch and blocked or stuck marks.
 - **Agents**: every `claude/*` branch with work that is not in `master`, its last commit and its items.
@@ -11,12 +11,12 @@ The control room of the IDP Tracker "software factory": a PWA that shows, close 
 Address: `https://g0fin.github.io/idp-factory-dashboard/` (GitHub Pages, branch `main`, root).
 
 ## How it gets the data
-No server. The browser reads `docs/backlog/backlog.json` (written by `scripts/backlog.py` in idp-tracker) and the commits of `master` and of every `claude/*` branch through the GitHub API. It refreshes every minute while open; content is kept per commit, so a refresh without new pushes costs one request. The last data stays on the device for offline use.
+No server. The browser reads `docs/backlog/backlog.json` (written by `scripts/backlog.py` in idp-tracker-source) and the commits of `master` and of every `claude/*` branch through the GitHub API. It refreshes every minute while open; content is kept per commit, so a refresh without new pushes costs one request. The last data stays on the device for offline use.
 
-The rules that make the data right (stages, log lines, one commit = one iteration, `blocked`) are in idp-tracker: `docs/backlog/RULES.md`. Decisions: backlog items BL-025 (this dashboard), BL-027 (adding ideas), BL-028 (private code), and ADR-004.
+The rules that make the data right (stages, log lines, one commit = one iteration, `blocked`) are in idp-tracker-source: `docs/backlog/RULES.md`. Decisions: backlog items BL-025 (this dashboard), BL-027 (adding ideas), BL-028 (private code), and ADR-004.
 
 ## Token
-The repository is (or will be) private, so the dashboard asks for your own fine-grained token: only `idp-tracker`, **Contents: Read and write** (write is for adding ideas, BL-027), with an expiry date. It is stored in this browser's local storage and sent only to `api.github.com` (a Content-Security-Policy allows nothing else). **Settings, Forget token** removes it and the saved data; revoke it on GitHub to stop it everywhere.
+The source repository is private, so the dashboard asks for your own fine-grained token: only `idp-tracker-source`, **Contents: Read and write** (write is for adding ideas, BL-027), with an expiry date. It is stored in this browser's local storage and sent only to `api.github.com` (a Content-Security-Policy allows nothing else). **Settings, Forget token** removes it and the saved data; revoke it on GitHub to stop it everywhere.
 
 Note: GitHub Pages sites of one account share the origin `g0fin.github.io`, so other Pages sites of this account (IDP Tracker itself) could read the token from local storage. All of them are your own code.
 

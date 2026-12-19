@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 PORT = int(os.environ.get('E2E_PORT', 8790))
 APP = f'http://127.0.0.1:{PORT}/'
 NOW = '2026-12-19T12:00:00Z'  # a Saturday; its week starts on Monday 2026-12-14
-REPO = 'G0FiN/idp-tracker'
+REPO = 'G0FiN/idp-tracker-source'
 
 results = []
 def check(name, ok, info=''):

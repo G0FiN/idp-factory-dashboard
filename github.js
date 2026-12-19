@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.0.0 */
+/* factory-dashboard-v1.0.1 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.
@@ -6,7 +6,7 @@
   'use strict';
 
   const API = 'https://api.github.com';
-  const REPO = 'G0FiN/idp-tracker'; // changes together with BL-028 (the source repository is renamed)
+  const REPO = 'G0FiN/idp-tracker-source'; // the private source (BL-028, ADR-005 in that repository)
   const BASE = 'master';
   const AGENT_BRANCH = /^claude\//;
   const BACKLOG = 'docs/backlog/backlog.json';
