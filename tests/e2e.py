@@ -343,6 +343,33 @@ def run(b):
     check('no script errors with a release branch', not errors, errors)
     ctx.close()
 
+    # --- dependencies (BL-043): a badge while one is not done; the details list them and open them ---
+    repo = initial_repo()
+    bk = copy.deepcopy(MASTER_BACKLOG)
+    next(i for i in bk['items'] if i['id'] == 'BL-003')['depends_on'] = ['BL-001', 'BL-002']
+    repo['branches'] = {'master': 'm6'}; repo['contents']['m6'] = bk
+    mock['repo'] = repo
+    ctx, page, errors = open_page(b, token='good')
+    t = card(page, 'BL-003').locator('.badges').text_content()
+    check('BL-043 a card shows what it waits for (a dependency that is not done)', '⛓ waits for BL-002' in t and 'BL-001' not in t, t)
+    card(page, 'BL-003').click()
+    deps = page.locator('#details .detail-deps li')
+    check('BL-043 the details list each dependency with its title and stage', deps.count() == 2 and 'BL-001 Item BL-001 · Done' in deps.nth(0).inner_text() and 'BL-002 Item BL-002 · Owner check' in deps.nth(1).inner_text(), deps.all_inner_texts())
+    deps.nth(1).locator('button').click()
+    check('BL-043 a tap on a dependency opens its details', page.is_visible('#details') and page.inner_text('#details-title') == 'BL-002 Item BL-002', page.inner_text('#details-title'))
+    page.click('#details-close')
+    two = copy.deepcopy(bk); next(i for i in two['items'] if i['id'] == 'BL-003')['depends_on'] = ['BL-002', 'BL-004']
+    done = copy.deepcopy(bk); x = next(i for i in done['items'] if i['id'] == 'BL-002'); x['status'] = 'done'; x['stage'] = 'done'
+    repo['branches']['master'] = 'm7'; repo['commits']['m7'] = [commit('m7', '2026-12-17T09:00:00Z', 'BL-003 Two')] + repo['commits']['m6']; repo['contents']['m7'] = two
+    page.click('#refresh'); page.wait_for_function("document.querySelector('#conveyor .card[data-id=\"BL-003\"]').textContent.includes('2 items')")
+    b3 = card(page, 'BL-003').locator('.badge', has_text='⛓')
+    check('BL-043 several dependencies: a count, the names in the tooltip', b3.inner_text() == '⛓ waits for 2 items' and b3.get_attribute('title') == 'Waits for BL-002, BL-004', (b3.inner_text(), b3.get_attribute('title')))
+    repo['branches']['master'] = 'm8'; repo['commits']['m8'] = [commit('m8', '2026-12-17T10:00:00Z', 'BL-002 Done')] + repo['commits']['m7']; repo['contents']['m8'] = done
+    page.click('#refresh'); page.wait_for_function("!document.querySelector('#conveyor .card[data-id=\"BL-003\"]').textContent.includes('⛓')")
+    check('BL-043 the badge disappears once the dependency is done', '⛓' not in card(page, 'BL-003').inner_text())
+    check('no script errors with dependencies', not errors, errors)
+    ctx.close()
+
     # --- the owner's actions (BL-030): each one is a new file in the inbox on master ---
     run_actions(b)
 
@@ -398,7 +425,7 @@ def run_actions(b):
     put = mock['puts'][-1] if mock['puts'] else {}
     check('a passed check is one new file in the inbox on master', len(mock['puts']) == 1 and re.fullmatch(r'\d{8}T\d{6}Z-Q-002-[0-9a-f]{6}\.json', put.get('name', '')) and put['branch'] == 'master', put)
     f = put.get('file', {})
-    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.3.4', f)
+    check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard 1.3.5', f)
     check('the commit is named BL-000, so it is not an iteration', put.get('message') == 'BL-000 Dashboard: Q-002 passed', put.get('message'))
     check('after sending it says it is being applied', 'Sent; the next /refine applies it' in buttons(page, 'Q-002').inner_text() and buttons(page, 'Q-002').locator('button').count() == 0)
     badges = lambda pg, iid: pg.locator(f'#conveyor .card[data-id="{iid}"] .badges').text_content()
