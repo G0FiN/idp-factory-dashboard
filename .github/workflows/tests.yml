@@ -1,0 +1,26 @@
+# Runs the dashboard's tests on GitHub on every push (BL-057 in idp-tracker-source).
+# GitHub Pages publishes main by itself, so a red run is a warning, not a gate.
+name: Tests
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright with Chromium
+        run: |
+          python -m pip install --quiet playwright
+          python -m playwright install --with-deps chromium
+      - name: Tests (tests/e2e.py, with tests/model_check.js)
+        run: python tests/e2e.py

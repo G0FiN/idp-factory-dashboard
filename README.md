@@ -43,4 +43,6 @@ python3 tests/e2e.py                 # checks against a mock GitHub API
 node tests/model_check.js            # only the numbers of model.js (tests/e2e.py runs it too)
 ```
 
+GitHub runs the same tests on every push (workflow "Tests"); Pages publishes `main` by itself, so a red run is a warning to fix at once.
+
 When a file the browser loads changes, raise the version in every file's first line, the `?v=` addresses in `index.html` and `sw.js`, the cache name in `sw.js` and `VERSION` in `app.js`.
