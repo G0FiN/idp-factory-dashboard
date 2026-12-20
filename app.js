@@ -1,17 +1,17 @@
-/* factory-dashboard-v1.4.1 */
+/* factory-dashboard-v1.5.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.4.1';
+  const VERSION = '1.5.0';
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
   const OUTBOX_KEY = 'idp_factory_dashboard_outbox_v1';
   const SENT_KEEP_MS = 24 * 3600 * 1000;
   const REFRESH_MS = 60000;
-  const TABS = ['conveyor', 'agents', 'stuck', 'waiting', 'throughput', 'server'];
+  const TABS = ['conveyor', 'agents', 'stuck', 'waiting', 'throughput', 'server', 'incidents', 'database'];
   const KIND = { question: 'Question', decision: 'Decision', action: 'Action', verify: 'Check' };
-  const { Model, GitHub, ServerPage } = window;
+  const { Model, GitHub, ServerPage, Incidents, Database } = window;
 
   const $ = (id) => document.getElementById(id);
   const state = { token: null, raw: null, savedAt: null, loading: false, error: null, offline: false, lastTry: 0, outbox: [], sending: false };
@@ -248,14 +248,18 @@
     return box;
   }
 
-  const serverPage = ServerPage.create({ h, svg, $, ago, badge, stat, GitHub, token: () => state.token });
+  const api = ServerPage.connect(GitHub, () => state.token);
+  const serverPage = ServerPage.create({ h, svg, $, ago, badge, stat, api });
+  const incidents = Incidents.create({ h, $, badge, plural, api });
+  const database = Database.create({ h, svg, $, api });
+  const pages = { server: serverPage, incidents, database };
 
   // ---------- screens ----------
   function showOnly(id) {
     for (const s of ['token-view', 'settings', ...TABS]) $(s).hidden = s !== id;
     $('tabs').hidden = !TABS.includes(id);
     $('refresh').hidden = $('settings-btn').hidden = id === 'token-view';
-    if (id !== 'server') serverPage.hide();
+    for (const [name, p] of Object.entries(pages)) if (name !== id) p.hide();
   }
 
   // The dashboard starts on Waiting for you, unless the address names a tab (BL-039); then the tab in use
@@ -269,7 +273,7 @@
   function showTab(tab) {
     showOnly(tab);
     lastTab = tab;
-    if (tab === 'server') serverPage.show();
+    if (pages[tab]) pages[tab].show();
     if (tab === 'throughput' && state.raw) renderThroughput(data()); // the chart takes the width it now has
     for (const a of $('tabs').querySelectorAll('a')) a.setAttribute('aria-current', a.dataset.tab === tab ? 'page' : 'false');
   }
@@ -578,6 +582,7 @@
       state.loading = false; renderStatus();
     }
     if (state.outbox.some((a) => a.state === 'queued' && !a.error)) flush();
+    if (state.token) incidents.refresh();
   }
 
   async function submitToken(ev) {
@@ -608,7 +613,8 @@
     state.outbox = []; drafts.clear();
     Object.assign(state, { token: null, raw: null, savedAt: null, error: null, offline: false });
     for (const t of TABS) $(t).replaceChildren();
-    serverPage.forget();
+    for (const p of Object.values(pages)) p.forget();
+    api.forget();
     showTokenView('The token was removed from this device.');
   }
 
@@ -616,7 +622,7 @@
     for (const id of ['repo-name', 'repo-name-2', 'repo-name-3']) $(id).textContent = GitHub.REPO;
     $('version').textContent = VERSION;
     $('token-form').addEventListener('submit', submitToken);
-    $('refresh').addEventListener('click', () => { refresh(); serverPage.refresh(); });
+    $('refresh').addEventListener('click', () => { refresh(); serverPage.refresh(); if (!$('database').hidden) database.refresh(); });
     $('settings-btn').addEventListener('click', () => showOnly('settings'));
     $('settings-close').addEventListener('click', () => showTab(currentTab()));
     $('forget').addEventListener('click', forget);
@@ -631,7 +637,7 @@
     setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, REFRESH_MS);
     setInterval(renderStatus, 30000);
     let resized = 0;
-    window.addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (state.raw && !$('throughput').hidden) renderThroughput(data()); serverPage.redraw(); }, 200); });
+    window.addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (state.raw && !$('throughput').hidden) renderThroughput(data()); serverPage.redraw(); database.redraw(); }, 200); });
 
     window.addEventListener('online', () => flush());
     state.token = localStorage.getItem(TOKEN_KEY);
