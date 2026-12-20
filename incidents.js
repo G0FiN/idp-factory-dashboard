@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.5.0 */
+/* factory-dashboard-v1.5.1 */
 // The tab "Incidents" (BL-061): what went wrong on the phone server, written down by the server itself.
 // The tab shows how many have not been seen yet, so this is asked every minute, also while another tab is open.
 (function (root) {
@@ -17,6 +17,7 @@
     storage: ['The storage is almost full', 'Old files on the phone can go.'],
     errors: ['Requests failed', 'The server answered with an error. Agents find the reason with server/deploy.sh logs.'],
     database: ['The database file is damaged', 'Ask an agent at once; do not restart the phone.'],
+    deploy: ['A new version did not start', 'The phone went back to the version before by itself and does not try this one again. Agents see why with server/deploy.sh logs node.'],
     unreachable: ['The server does not answer now', 'The phone is off, asleep or without a connection, or Cloudflare cannot reach it.']
   };
 

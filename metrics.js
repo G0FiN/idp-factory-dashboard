@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.5.0 */
+/* factory-dashboard-v1.5.1 */
 // The tab "Server" (BL-060): how the phone server is doing, live and for a day, a week or 30 days.
 // The server's address and its read-only key lie in the private source repository, read with the owner's GitHub token.
 (function (root) {
@@ -155,12 +155,20 @@
         facts('Phone', [['Model', d.phone.model], ['Android', d.phone.android], ['On', since(d.phone.up_since)], ['Cores', d.phone.cores],
           ['Battery', [b.status, b.health].filter(Boolean).join(', ').toLowerCase().replace(/_/g, ' ')], ['Battery cycles', b.cycles],
           ['Wi-Fi', known(d.wifi.speed) ? `${d.wifi.speed} Mbit/s, ${(d.wifi.frequency / 1000).toFixed(1)} GHz` : null]]),
-        facts('Server programs', [['Server', since(s.since)], ['Version', s.version], ['Runs on', s.runtime], ['Starts', `${d.starts.day} in 24 hours, ${d.starts.total} in total`],
+        facts('Server programs', [['Server', since(s.since)], ['Version', s.version], ['Commit', s.commit ? s.commit.slice(0, 7) : null],
+          ['Updates from GitHub', updates(d.programs.updates)], ['Runs on', s.runtime], ['Starts', `${d.starts.day} in 24 hours, ${d.starts.total} in total`],
           ['Last starts', d.starts.recent.slice(0, 3).map((x) => `${date(Date.parse(x.at))} ${clock(Date.parse(x.at))}`).join(' · ')],
           ['Tunnel', t.running ? since(t.since) : 'does not run'], ['Tunnel version', t.version]]),
         facts('Database', [['File check', db.ok ? `no errors, ${date(db.checked_at)} ${clock(db.checked_at)}` : 'damaged'], ['Accounts', db.accounts], ['Signed-in devices', db.sessions],
           ['Environments', db.environments], ['Activities', db.items], ['Deleted activities', db.deleted_items], ['Size', bytes(db.size)],
           ['Measurements kept', `${whole(db.samples)}, ${bytes(db.metrics_size)}`]])));
+    }
+
+    // What the phone's updater did last (BL-064)
+    function updates(u) {
+      if (!u) return 'off: no token on the phone';
+      const words = { 'up to date': 'up to date with master', waiting: 'waiting', 'tests failed': 'the newest version failed its tests', failed: 'the newest version did not start', error: 'cannot reach GitHub' };
+      return `${words[u.state] || u.state}${u.message ? ': ' + u.message : ''} (checked ${ago(u.checked_at)})`;
     }
 
     function renderCharts() {
