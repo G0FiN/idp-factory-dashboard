@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.3.8 */
+/* factory-dashboard-v1.4.0 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.
@@ -54,6 +54,12 @@
     const repo = await client(token).get(`/repos/${REPO}`);
     if (!repo) throw new AccessError(`This token has no access to ${REPO}. Choose this repository under "Repository access".`);
     return { name: repo.full_name, private: !!repo.private };
+  }
+
+  // A small JSON file on master; null when it is not there
+  async function readJson(token, path) {
+    const text = await client(token).get(`/repos/${REPO}/contents/${path}?ref=${BASE}`, true);
+    return text ? JSON.parse(text) : null;
   }
 
   const toCommit = (c) => ({ sha: c.sha, date: (c.commit.committer || c.commit.author).date, message: c.commit.message });
@@ -153,5 +159,5 @@
     return { master, branches };
   }
 
-  root.GitHub = { REPO, BASE, RELEASE, AuthError, AccessError, WriteError, checkToken, load, sendAction };
+  root.GitHub = { REPO, BASE, RELEASE, AuthError, AccessError, WriteError, checkToken, readJson, load, sendAction };
 })(window);

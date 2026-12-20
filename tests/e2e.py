@@ -132,11 +132,47 @@ def answer(route):
     if req.method == 'GET' and path.startswith(base + '/contents/docs/backlog/inbox/'):
         name = path.rsplit('/', 1)[1]
         return send(200, {'name': name, 'type': 'file'}) if name in mock['files'] else send(404, {'message': 'Not Found'})
+    if path == base + '/contents/server/metrics-key.json':
+        return send(200, json.dumps({**KEY, 'key': phone.get('repo_key', KEY['key'])}), 'application/vnd.github.raw+json')
     if path == base + '/contents/docs/backlog/backlog.json':
         data = repo['contents'].get(qs['ref'][0])
         if data is None: return send(404, {'message': 'Not Found'})
         return send(200, json.dumps(data), 'application/vnd.github.raw+json')
     return send(404, {'message': 'Not Found'})
+
+
+# ---------- the phone server (BL-060): its key lies in the repository, its numbers come from its own address ----------
+SERVER = 'https://idp-tracker.g0fin.workers.dev'
+KEY = {'url': SERVER, 'key': 'metrics-key'}
+phone = {'down': False, 'key': 'metrics-key', 'requests': [], 'now': None, 'change': {}, 'hole': True}
+
+def server_answer(route):
+    import datetime, math
+    req = route.request; period = parse_qs(urlparse(req.url).query).get('period', [None])[0]
+    phone['requests'].append((period, req.headers.get('authorization')))
+    if phone['down']: return route.abort('connectionrefused')
+    cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization'}
+    if req.method == 'OPTIONS': return route.fulfill(status=204, headers=cors)
+    if req.headers.get('authorization') != 'Bearer ' + phone['key']: return route.fulfill(status=401, headers=cors, body='{"error":"wrong_key"}')
+    ms = lambda iso: int(datetime.datetime.fromisoformat(iso.replace('Z', '+00:00')).timestamp() * 1000)
+    now = phone['now'] or ms(NOW); GB = 1024 ** 3
+    wave = lambda i, a, b: round(a + b * math.sin(i / 9) + b * .3 * math.sin(i * 1.7), 2)
+    make = lambda i: {'load1': wave(i, 1, .5), 'load5': 1, 'load15': 1, 'cpu_speed': wave(i, 30, 9), 'mem_used': int(4.1 * GB + wave(i, 0, .2) * GB), 'swap_used': int(1.1 * GB), 'disk_used': 11 * GB,
+        'bat_level': 80, 'bat_temp': wave(i, 29, 2), 'bat_current': wave(i, 20, 60), 'bat_plugged': 1, 'wifi_signal': wave(i, -50, 3), 'node_cpu': wave(i, 1, .4), 'node_mem': 64e6, 'tunnel_cpu': wave(i, 2.6, .5),
+        'tunnel_mem': 50e6, 'tunnel_links': 4, 'tunnel_delay': wave(i, 28, 5), 'db_size': 36920, 'items': 12, 'requests': i % 4, 'refused': 0, 'errors': 0, 'answer_ms': None if i % 4 == 0 else 9}
+    values = {**make(0), 'load1': 0.65, 'bat_temp': 28.4, **phone['change'].get('values', {})}
+    body = {'at': now, 'values': values,
+        'phone': {'model': 'Pixel 8', 'android': '17', 'cores': 8, 'up_since': now - 5 * 86400000, 'mem_total': 7940878336, 'swap_total': 4 * GB, 'disk_total': 110 * GB},
+        'battery': {'status': 'NOT_CHARGING', 'health': 'GOOD', 'cycles': 858, 'plugged': 'PLUGGED_AC'}, 'wifi': {'speed': 866, 'frequency': 5500},
+        'programs': {'server': {'version': '<b>v1</b>', 'runtime': 'Node.js v24', 'since': now - 86400000}, 'tunnel': {'version': '2026.12.2', 'running': True, 'since': now - 86400000}},
+        'database': {'size': 36920, 'metrics_size': 9e6, 'ok': True, 'checked_at': now, 'accounts': 1, 'sessions': 3, 'environments': 2, 'items': 12, 'deleted_items': 1, 'samples': 43000},
+        'starts': {'total': 12, 'day': 1, 'recent': [{'at': '2026-12-18T10:0%d:00.000Z' % (9 - i), 'version': 'v1'} for i in range(5)]}}
+    if period:
+        back, step = {'day': (86400000, 300000), 'week': (604800000, 1800000), 'month': (2592000000, 7200000)}[period]
+        at = [t for i, t in enumerate(range((now - back) // step * step + step, now, step)) if not (phone['hole'] and 100 <= i < 130)]
+        rows = [make(i) for i in range(len(at))]; keep = lambda f: {k: f([r[k] for r in rows if r[k] is not None]) for k in rows[0]}
+        body['history'] = {'period': period, 'from': now - back, 'step': step, 'at': at, 'series': {k: [r[k] for r in rows] for k in rows[0]}, 'highest': {**keep(max), 'bat_temp': 39.9}, 'lowest': keep(min)}
+    return route.fulfill(status=200, headers=cors, content_type='application/json', body=json.dumps(body))
 
 
 def serve():
@@ -152,6 +188,7 @@ def open_page(b, sw=False, token=None, csp=False, tab='#conveyor'):
     # The checks evaluate scripts, which the page's own Content-Security-Policy forbids; one run keeps it (csp=True)
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='allow' if sw else 'block', bypass_csp=not csp)
     ctx.route('https://api.github.com/**', answer)
+    ctx.route(SERVER + '/**', server_answer)
     page = ctx.new_page()
     page.clock.install(time=NOW)
     errors = []
@@ -314,7 +351,7 @@ def run(b):
     page.on('console', lambda m: violations.append(m.text) if 'Content Security Policy' in m.text else None)
     page.fill('#token-input', 'good'); page.click('#token-form button'); page.wait_for_selector('#conveyor .card')
     page.click('a[data-tab=throughput]'); page.click('#throughput button.link'); page.wait_for_timeout(300)
-    check('the page keeps a Content-Security-Policy that allows only api.github.com', 'connect-src https://api.github.com' in (page.get_attribute('meta[http-equiv=Content-Security-Policy]', 'content') or ''))
+    check('the page keeps a Content-Security-Policy that allows only api.github.com and the phone server', 'connect-src https://api.github.com https://idp-tracker.g0fin.workers.dev;' in (page.get_attribute('meta[http-equiv=Content-Security-Policy]', 'content') or ''))
     check('with that policy everything works and nothing is blocked', card(page, 'BL-001').count() == 1 and not violations and not errors, (violations, errors))
     ctx.close()
 
@@ -623,18 +660,64 @@ for line in [l for l in unit.stdout.splitlines() if l.startswith(('PASS ', 'FAIL
 check('BL-056 the model checks ran to their end', unit.returncode == 0 and unit.stdout.strip().endswith('checks passed'), unit.stderr[-300:])
 
 # BL-051: every file the page loads carries the current version, so a new version never mixes with an old one
-loaded = ['styles.css', 'model.js', 'github.js', 'app.js', 'sw.js']
+loaded = ['styles.css', 'model.js', 'github.js', 'metrics.js', 'app.js', 'sw.js']
 index, sw = open('index.html').read(), open('sw.js').read()
 wrong = [f for f in loaded if not open(f).readline().startswith(f'/* factory-dashboard-v{VERSION} */')]
 check('BL-051 every loaded file starts with the current version line', not wrong, wrong)
 check('BL-051 index.html and sw.js ask for the current version of each file',
       all(f'{f}?v={VERSION}' in index and f'{f}?v={VERSION}' in sw for f in loaded if f != 'sw.js') and f"'factory-dashboard-v{VERSION}'" in sw)
 
+def run_server(b):
+    """The tab Server (BL-060), with the page's own Content-Security-Policy in force."""
+    mock['repo'] = initial_repo(); mock['requests'].clear(); phone['requests'].clear()
+    ctx, page, errors = open_page(b, token='good', csp=True)
+    refused = []; page.on('console', lambda m: refused.append(m.text) if 'Content Security Policy' in m.text else None)
+    check('BL-060 the server is asked only when its tab is open', not phone['requests'] and not any('metrics-key' in u for u in mock['requests']))
+    page.click('a[data-tab=server]'); page.wait_for_selector('#server-charts .chart svg'); text = page.inner_text('#server')
+    check('BL-060 the newest values are shown', all(x in text for x in ('0.65', '28.4 °C', '80%', 'on power', '12 activities', 'All good')), text)
+    check('BL-060 every chart has a line', page.locator('#server-charts .chart').count() == 17 and page.locator('#server-charts .chart:not(:has(.line))').count() == 0)
+    check('BL-060 a time without measurements is a gap', page.locator('[data-chart=load1] .line').count() == 2, page.locator('[data-chart=load1] .line').count())
+    check('BL-060 the highest value of the period is named', 'highest 39.9 °C' in page.inner_text('[data-chart=bat_temp]'))
+    check('BL-060 texts of the server are never HTML', '<b>v1</b>' in page.inner_text('#server-facts'))
+    check('BL-060 the GitHub token is never sent to the server', {a for _, a in phone['requests'] if a} == {'Bearer metrics-key'}, phone['requests'])
+    check('BL-060 nothing is wider than a phone', page.locator('body').evaluate('e => document.documentElement.scrollWidth') <= 390)
+    page.locator('[data-chart=node_cpu] svg').scroll_into_view_if_needed(); page.locator('[data-chart=node_cpu] svg').hover()
+    tip = page.inner_text('#tooltip'); check('BL-060 pointing at a chart names the time and every line', 'Server' in tip and 'Tunnel' in tip and '%' in tip and 'Dec' in tip, tip)
+    page.locator('[data-chart=bat_temp] svg').focus(); page.keyboard.press('ArrowLeft')
+    check('BL-060 the arrow keys show the values too', '°C' in page.inner_text('#tooltip'))
+    page.click('[data-chart=bat_temp] button.link')
+    check('BL-060 a chart can be read as a table', page.locator('[data-chart=bat_temp] tbody tr').count() > 200)
+    phone['change'] = {'values': {'load1': 3.21, 'bat_plugged': 0, 'bat_level': 61, 'bat_temp': 44}}; n = len(phone['requests'])
+    page.clock.run_for(11000); page.wait_for_selector('#server-now:has-text("3.21")')
+    check('BL-060 the values refresh by themselves, without the history', [p for p, a in phone['requests'][n:] if a][:1] == [None], phone['requests'][n:])
+    text = page.inner_text('#server-now'); check('BL-060 no power and heat are pointed out', 'hot: 44.0 °C' in text and 'not on power, 61% left' in text and 'All good' not in text, text)
+    check('BL-060 the open table stays open', page.locator('[data-chart=bat_temp] tbody tr').count() > 200)
+    page.click('#server-periods button:has-text("30 days")'); page.wait_for_selector('#server-charts:not(.waiting)')
+    check('BL-060 the period changes every chart', phone['requests'][-1][0] == 'month' and '30 days' in page.get_attribute('[data-chart=load1] svg', 'aria-label'))
+    phone['down'] = True; page.clock.run_for(11000); page.wait_for_selector('#server-now:has-text("No answer")')
+    text = page.inner_text('#server-now'); check('BL-060 a silent server is said with the time of its last answer', 'does not answer' in text and 'Last answer' in text and page.locator('[data-chart=load1] .line').count() > 0, text)
+    page.reload(); page.wait_for_selector('#server-now:has-text("No answer")')
+    check('BL-060 the last values and the period are kept on the device', '3.21' in page.inner_text('#server-now') and page.get_attribute('#server-periods button:has-text("30 days")', 'aria-pressed') == 'true', page.inner_text('#server-now'))
+    phone.update(down=False, key='new-key', repo_key='new-key', change={}); page.click('#refresh'); page.wait_for_selector('#server-now:has-text("All good")')
+    check('BL-060 the key of the repository is used', phone['requests'][-1][1] == 'Bearer new-key')
+    phone.update(key='newer', repo_key='newer'); page.clock.run_for(11000); page.wait_for_timeout(500)
+    check('BL-060 a replaced key is read again by itself', phone['requests'][-1][1] == 'Bearer newer' and 'All good' in page.inner_text('#server-now'))
+    phone.update(repo_key='old'); page.reload(); page.wait_for_selector('#server-now:has-text("refuses the key")')
+    check('BL-060 a key that does not fit is explained', 'server/deploy.sh' in page.inner_text('#server-now'))
+    phone.update(key='metrics-key', repo_key='metrics-key'); page.click('a[data-tab=waiting]'); page.wait_for_timeout(300); n = len(phone['requests'])
+    page.clock.run_for(30000); page.wait_for_timeout(200)
+    check('BL-060 on another tab the server is left alone', len(phone['requests']) == n)
+    page.click('#settings-btn'); page.click('#forget')
+    check('BL-060 forgetting the token removes the server data too', not any('server' in k or 'period' in k for s in ctx.storage_state()['origins'] for k in [x['name'] for x in s['localStorage']]))
+    check('BL-060 the security policy refuses nothing and no script fails', not refused and not errors, (refused, errors))
+    ctx.close()
+
 server = serve()
 with sync_playwright() as p:
     browser = p.chromium.launch()
     try:
         run(browser)
+        run_server(browser)
     except Exception as e:
         check('the run finished', False, repr(e))
     browser.close()

@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.3.8 */
+/* factory-dashboard-v1.4.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -156,3 +156,29 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .q-buttons button { min-height: 40px; padding: 6px 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--raised); font-weight: 600; }
 .q-buttons button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .q-buttons button:disabled { opacity: .5; cursor: default; }
+
+/* Server (BL-060) */
+.alerts { list-style: none; padding: 0; display: grid; gap: 6px; }
+.periods { display: flex; gap: 4px; }
+.periods button { min-height: 40px; padding: 6px 16px; border: 0; border-radius: 999px; background: var(--surface); color: var(--muted); font-weight: 600; }
+.periods button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.waiting { opacity: .5; }
+.group { font-size: 1rem; margin-top: 10px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+.charts .chart { min-width: 0; align-content: start; }
+.chart h3 { font-size: .95rem; }
+.chart .note { font-weight: 400; font-size: .8rem; }
+.chart .range { font-size: .78rem; }
+.chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .line.s1 { stroke: var(--s1); }
+.chart .line.s2 { stroke: var(--s2); }
+.chart .dot.s1 { fill: var(--s1); }
+.chart .dot.s2 { fill: var(--s2); }
+.chart .cross { stroke: var(--muted); stroke-width: 1; }
+.charts .chart svg { max-width: none; touch-action: pan-y; }
+.key { display: inline-block; width: 12px; height: 2px; margin-right: 6px; vertical-align: 4px; }
+.key.s1 { background: var(--s1); }
+.key.s2 { background: var(--s2); }
+.scroll { max-height: 240px; overflow: auto; }
+.table th[scope="row"] { font-weight: 400; color: var(--muted); width: 45%; }
+.table td { overflow-wrap: anywhere; }
