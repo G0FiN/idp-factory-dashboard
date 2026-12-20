@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.4.0 */
+/* factory-dashboard-v1.4.1 */
 // The tab "Server" (BL-060): how the phone server is doing, live and for a day, a week or 30 days.
 // The server's address and its read-only key lie in the private source repository, read with the owner's GitHub token.
 (function (root) {
@@ -157,7 +157,7 @@
           stat('Battery', show(v.bat_level, fixed(0, '%')), v.bat_plugged === null ? null : v.bat_plugged ? 'on power' : 'not on power'),
           stat('Storage', show(v.disk_used, bytes), of(v.disk_used, p.disk_total)),
           stat('Database', bytes(data.database.size), `${whole(data.database.items)} activities`)),
-        h('p', { class: 'muted intro' }, `Measured ${clock(data.at)}:${String(new Date(data.at).getSeconds()).padStart(2, '0')}. Refreshes every 10 seconds while this tab is open; the charts every minute.`));
+        h('p', { class: 'muted intro' }, `Measured ${clock(data.at)}:${String(new Date(data.at).getSeconds()).padStart(2, '0')}. Refreshes every 10 seconds while this tab is open; battery, Wi-Fi and the charts every minute.`));
       renderFacts();
     }
 
