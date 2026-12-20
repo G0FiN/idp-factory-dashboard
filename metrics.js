@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.5.1 */
+/* factory-dashboard-v1.6.0 */
 // The tab "Server" (BL-060): how the phone server is doing, live and for a day, a week or 30 days.
 // The server's address and its read-only key lie in the private source repository, read with the owner's GitHub token.
 (function (root) {
@@ -279,8 +279,8 @@
         const err = new Error(navigator.onLine === false ? 'No connection on this device.' : 'The server does not answer.'); err.silent = true; err.away = navigator.onLine !== false; throw err;
       }
       if (res.status === 401 && !again) { access = null; return call(path, body, true); } // the key was replaced
-      if (res.status === 401) throw new Error('The server refuses the key. Run server/deploy.sh in the source repository.');
-      if (!res.ok) { const err = new Error(`The server answered ${res.status}.`); err.silent = true; err.away = res.status >= 500; throw err; }
+      if (res.status === 401) { const err = new Error('The server refuses the key. Run server/deploy.sh in the source repository.'); err.status = 401; throw err; }
+      if (!res.ok) { const err = new Error(res.status === 502 ? 'The Cloudflare address answers, but the phone cannot be reached.' : `The server answered ${res.status}.`); err.silent = true; err.away = res.status >= 500; err.status = res.status; throw err; }
       return res.json();
     }
     return { call, forget: () => { access = null; } };

@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.github.com https://idp-tracker.g0fin.workers.dev; img-src 'self' data:; style-src 'self'; script-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://idp-tracker.g0fin.workers.dev; img-src 'self' data:; style-src 'self'; script-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#10141f">
   <title>Factory dashboard</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=1.5.1">
+  <link rel="stylesheet" href="styles.css?v=1.6.0">
 </head>
 <body>
   <div class="shell">
@@ -57,6 +57,7 @@
         <a href="#server" data-tab="server">Server</a>
         <a href="#incidents" data-tab="incidents">Incidents <span class="count" id="count-incidents"></span></a>
         <a href="#database" data-tab="database">Database</a>
+        <a href="#infrastructure" data-tab="infrastructure">Infrastructure</a>
       </nav>
 
       <section id="conveyor" class="view" hidden></section>
@@ -67,6 +68,7 @@
       <section id="server" class="view" hidden></section>
       <section id="incidents" class="view" hidden></section>
       <section id="database" class="view" hidden></section>
+      <section id="infrastructure" class="view" hidden></section>
 
       <section id="settings" class="panel" hidden>
         <h2>Settings</h2>
@@ -88,11 +90,12 @@
   </dialog>
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
-  <script src="model.js?v=1.5.1"></script>
-  <script src="github.js?v=1.5.1"></script>
-  <script src="metrics.js?v=1.5.1"></script>
-  <script src="incidents.js?v=1.5.1"></script>
-  <script src="database.js?v=1.5.1"></script>
-  <script src="app.js?v=1.5.1"></script>
+  <script src="model.js?v=1.6.0"></script>
+  <script src="github.js?v=1.6.0"></script>
+  <script src="metrics.js?v=1.6.0"></script>
+  <script src="incidents.js?v=1.6.0"></script>
+  <script src="database.js?v=1.6.0"></script>
+  <script src="infrastructure.js?v=1.6.0"></script>
+  <script src="app.js?v=1.6.0"></script>
 </body>
 </html>

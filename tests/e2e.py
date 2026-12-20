@@ -151,6 +151,7 @@ def server_answer(route):
     req = route.request; period = parse_qs(urlparse(req.url).query).get('period', [None])[0]; path = urlparse(req.url).path
     if req.method != 'OPTIONS': phone['requests'].append((period if path == '/api/metrics' else path, req.headers.get('authorization')))
     if phone['down']: return route.abort('connectionrefused')
+    if phone.get('status'): return route.fulfill(status=phone['status'], headers={'Access-Control-Allow-Origin': '*'}, body='{"error": "phone_unreachable"}')
     cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization'}
     if req.method == 'OPTIONS': return route.fulfill(status=204, headers=cors)
     if req.headers.get('authorization') != 'Bearer ' + phone['key']: return route.fulfill(status=401, headers=cors, body='{"error":"wrong_key"}')
@@ -173,7 +174,7 @@ def server_answer(route):
     body = {'at': now, 'values': values,
         'phone': {'model': 'Pixel 8', 'android': '17', 'cores': 8, 'up_since': now - 5 * 86400000, 'mem_total': 7940878336, 'swap_total': 4 * GB, 'disk_total': 110 * GB},
         'battery': {'status': 'NOT_CHARGING', 'health': 'GOOD', 'cycles': 858, 'plugged': 'PLUGGED_AC'}, 'wifi': {'speed': 866, 'frequency': 5500},
-        'programs': {'server': {'version': '<b>v1</b>', 'runtime': 'Node.js v24', 'since': now - 86400000, 'commit': '80a0624abcdef'}, 'updates': {'state': 'waiting', 'message': 'The tests on GitHub are still running.', 'checked_at': now - 60000}, 'tunnel': {'version': '2026.12.2', 'running': True, 'since': now - 86400000}},
+        'programs': {'server': {'version': '<b>v1</b>', 'runtime': 'Node.js v24', 'since': now - 86400000, 'commit': '80a0624abcdef'}, 'google': {'ok': True, 'checked_at': now - 120000}, 'updates': {'state': 'waiting', 'message': 'The tests on GitHub are still running.', 'checked_at': now - 60000}, 'tunnel': {'version': '2026.12.2', 'running': True, 'since': now - 86400000}},
         'database': {'size': 36920, 'metrics_size': 9e6, 'ok': True, 'checked_at': now, 'accounts': 1, 'sessions': 3, 'environments': 2, 'items': 12, 'deleted_items': 1, 'samples': 43000},
         'starts': {'total': 12, 'day': 1, 'recent': [{'at': '2026-12-18T10:0%d:00.000Z' % (9 - i), 'version': 'v1'} for i in range(5)]}}
     if period:
@@ -369,7 +370,7 @@ def run(b):
     page.on('console', lambda m: violations.append(m.text) if 'Content Security Policy' in m.text else None)
     page.fill('#token-input', 'good'); page.click('#token-form button'); page.wait_for_selector('#conveyor .card')
     page.click('a[data-tab=throughput]'); page.click('#throughput button.link'); page.wait_for_timeout(300)
-    check('the page keeps a Content-Security-Policy that allows only api.github.com and the phone server', 'connect-src https://api.github.com https://idp-tracker.g0fin.workers.dev;' in (page.get_attribute('meta[http-equiv=Content-Security-Policy]', 'content') or ''))
+    check('the page keeps a Content-Security-Policy that allows only api.github.com and the phone server', "connect-src 'self' https://api.github.com https://idp-tracker.g0fin.workers.dev;" in (page.get_attribute('meta[http-equiv=Content-Security-Policy]', 'content') or ''))
     check('with that policy everything works and nothing is blocked', card(page, 'BL-001').count() == 1 and not violations and not errors, (violations, errors))
     ctx.close()
 
@@ -678,7 +679,7 @@ for line in [l for l in unit.stdout.splitlines() if l.startswith(('PASS ', 'FAIL
 check('BL-056 the model checks ran to their end', unit.returncode == 0 and unit.stdout.strip().endswith('checks passed'), unit.stderr[-300:])
 
 # BL-051: every file the page loads carries the current version, so a new version never mixes with an old one
-loaded = ['styles.css', 'model.js', 'github.js', 'metrics.js', 'incidents.js', 'database.js', 'app.js', 'sw.js']
+loaded = ['styles.css', 'model.js', 'github.js', 'metrics.js', 'incidents.js', 'database.js', 'infrastructure.js', 'app.js', 'sw.js']
 index, sw = open('index.html').read(), open('sw.js').read()
 wrong = [f for f in loaded if not open(f).readline().startswith(f'/* factory-dashboard-v{VERSION} */')]
 check('BL-051 every loaded file starts with the current version line', not wrong, wrong)
@@ -769,6 +770,30 @@ def run_incidents(b):
     check('BL-061 BL-062 no script fails', not errors, errors)
     ctx.close()
 
+def run_infrastructure(b):
+    """Tab Infrastructure (BL-066), with the page's own Content-Security-Policy."""
+    mock['repo'] = initial_repo(); phone.update(requests=[], down=False, key='metrics-key', change={}, incidents=[]); phone.pop('repo_key', None); phone.pop('status', None)
+    pages = {'status': 200}
+    ctx, page, errors = open_page(b, token='good', csp=True)
+    ctx.route('**/idp-tracker/', lambda r: r.fulfill(status=pages['status'], content_type='text/html', body='<script src="app.js?v=1.6.0"></script>'))
+    state = lambda: page.eval_on_selector_all('#infrastructure .infra-card', 'cs => Object.fromEntries(cs.map(c => [c.dataset.part, c.classList[1]]))')
+    page.click('a[data-tab=infrastructure]'); page.wait_for_selector('#infrastructure .status-line:has-text("Checked")')
+    s = state()
+    check('BL-066 every part is drawn with its state', len(s) == 10 and all(v == 'ok' for k, v in s.items() if k != 'updater') and s['updater'] == 'ok', s)
+    text = page.inner_text('#infrastructure')
+    check('BL-066 each part says why', 'version 1.6.0 is published' in text and '4 connections' in text and 'reached from the phone' in text and '12 activities' in text and 'Pixel 8' in text and 'on power' in text, text)
+    check('BL-066 the parts on the phone are inside the phone', page.locator('.phone-box [data-part]').count() == 5 and page.locator('.phone-box [data-part=github]').count() == 0)
+    check('BL-066 every connection is a line', page.locator('#infrastructure .link-line').count() == 10 and page.locator('.link-line.broken').count() == 0)
+    phone['status'] = 502; page.clock.run_for(10500); page.wait_for_selector('[data-part=tunnel].down'); s = state()
+    check('BL-066 the Worker answers but the phone does not: the way to the phone is down, the rest behind it unknown', s['worker'] == 'ok' and s['tunnel'] == 'down' and s['server'] == s['appdb'] == 'unknown' and page.locator('.link-line.broken').count() >= 2, s)
+    phone.pop('status'); phone['down'] = True; page.clock.run_for(10500); page.wait_for_selector('[data-part=worker].down'); s = state()
+    check('BL-066 nothing answers: the Worker is down', s['worker'] == 'down' and s['tunnel'] == 'unknown' and s['github'] == 'ok', s)
+    phone['down'] = False; pages['status'] = 404; page.clock.run_for(10500); page.wait_for_selector('[data-part=app].down')
+    check('BL-066 a missing page of the app is down, the rest works again', state()['server'] == 'ok')
+    check('BL-066 nothing is wider than a phone', page.evaluate('document.documentElement.scrollWidth') <= 390)
+    check('BL-066 no script fails', not errors, errors)
+    ctx.close()
+
 server = serve()
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -776,6 +801,7 @@ with sync_playwright() as p:
         run(browser)
         run_server(browser)
         run_incidents(browser)
+        run_infrastructure(browser)
     except Exception as e:
         check('the run finished', False, repr(e))
     browser.close()
