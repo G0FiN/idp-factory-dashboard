@@ -28,8 +28,11 @@ In **Waiting for you** and in an item's details every open point has buttons: a 
 ## Ideas
 **Waiting for you, + Add idea**: one text, kept word for word. It is a new file in the same inbox (`<time>-IDEA-<random>.json`); the next `/refine` in the source files it in `docs/backlog/INTAKE.md` ("Ideas from the dashboard") and turns it into an item or a raw note with its questions (BL-027). The tab lists your ideas until then: sent, from another device, filed.
 
+## Server
+The tab **Server** shows how the phone server of IDP Tracker is doing (BL-060): warnings first, the newest values every 10 seconds, charts for a day, a week or 30 days, and details of the phone, the programs and the database. The server measures itself every minute and keeps 30 days (`server/lib/metrics.js` in the source). Its address and a read-only key lie in the source repository (`server/metrics-key.json`), read with your GitHub token, so there is nothing to set up. The server is asked only while this tab is open and visible. The last values stay on the device, so a silent server still shows when it answered last.
+
 ## Token
-The source repository is private, so the dashboard asks for your own fine-grained token: only `idp-tracker-source`, **Contents: Read and write** (write is for your answers, checks and ideas, BL-030 and BL-027), with an expiry date. It is stored in this browser's local storage and sent only to `api.github.com` (a Content-Security-Policy allows nothing else). **Settings, Forget token** removes it and the saved data; revoke it on GitHub to stop it everywhere.
+The source repository is private, so the dashboard asks for your own fine-grained token: only `idp-tracker-source`, **Contents: Read and write** (write is for your answers, checks and ideas, BL-030 and BL-027), with an expiry date. It is stored in this browser's local storage and sent only to `api.github.com`; the Content-Security-Policy allows that address and the phone server, which gets its own key and never this token. **Settings, Forget token** removes it and the saved data; revoke it on GitHub to stop it everywhere.
 
 Note: GitHub Pages sites of one account share the origin `g0fin.github.io`, so other Pages sites of this account (IDP Tracker itself) could read the token from local storage. All of them are your own code.
 
