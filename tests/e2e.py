@@ -173,7 +173,7 @@ def server_answer(route):
     body = {'at': now, 'values': values,
         'phone': {'model': 'Pixel 8', 'android': '17', 'cores': 8, 'up_since': now - 5 * 86400000, 'mem_total': 7940878336, 'swap_total': 4 * GB, 'disk_total': 110 * GB},
         'battery': {'status': 'NOT_CHARGING', 'health': 'GOOD', 'cycles': 858, 'plugged': 'PLUGGED_AC'}, 'wifi': {'speed': 866, 'frequency': 5500},
-        'programs': {'server': {'version': '<b>v1</b>', 'runtime': 'Node.js v24', 'since': now - 86400000}, 'tunnel': {'version': '2026.12.2', 'running': True, 'since': now - 86400000}},
+        'programs': {'server': {'version': '<b>v1</b>', 'runtime': 'Node.js v24', 'since': now - 86400000, 'commit': '80a0624abcdef'}, 'updates': {'state': 'waiting', 'message': 'The tests on GitHub are still running.', 'checked_at': now - 60000}, 'tunnel': {'version': '2026.12.2', 'running': True, 'since': now - 86400000}},
         'database': {'size': 36920, 'metrics_size': 9e6, 'ok': True, 'checked_at': now, 'accounts': 1, 'sessions': 3, 'environments': 2, 'items': 12, 'deleted_items': 1, 'samples': 43000},
         'starts': {'total': 12, 'day': 1, 'recent': [{'at': '2026-12-18T10:0%d:00.000Z' % (9 - i), 'version': 'v1'} for i in range(5)]}}
     if period:
@@ -697,6 +697,7 @@ def run_server(b):
     check('BL-060 a time without measurements is a gap', page.locator('[data-chart=load1] .line').count() == 2, page.locator('[data-chart=load1] .line').count())
     check('BL-060 the highest value of the period is named', 'highest 39.9 °C' in page.inner_text('[data-chart=bat_temp]'))
     check('BL-060 texts of the server are never HTML', '<b>v1</b>' in page.inner_text('#server-facts'))
+    facts = page.inner_text('#server-facts'); check('BL-064 the running commit and the state of the updates are named', '80a0624' in facts and '80a0624a' not in facts and 'waiting: The tests on GitHub are still running. (checked 1 min ago)' in facts, facts)
     check('BL-060 the GitHub token is never sent to the server', {a for _, a in phone['requests'] if a} == {'Bearer metrics-key'}, phone['requests'])
     check('BL-060 nothing is wider than a phone', page.locator('body').evaluate('e => document.documentElement.scrollWidth') <= 390)
     page.locator('[data-chart=node_cpu] svg').scroll_into_view_if_needed(); page.locator('[data-chart=node_cpu] svg').hover()
@@ -737,6 +738,7 @@ def run_incidents(b):
     phone['incidents'] = [
         {'id': 3, 'kind': 'power', 'began': t0, 'ended': None, 'worst': 61, 'seen': None},
         {'id': 2, 'kind': 'crash', 'began': t0 - 7200000, 'ended': t0 - 7140000, 'worst': 3, 'seen': None},
+        {'id': 4, 'kind': 'deploy', 'began': t0 - 9000000, 'ended': t0 - 9000000, 'worst': None, 'seen': 1},
         {'id': 1, 'kind': '<b>new kind</b>', 'began': t0 - 90000000, 'ended': t0 - 89000000, 'worst': None, 'seen': 1}]
     ctx, page, errors = open_page(b, token='good', csp=True)
     page.wait_for_selector('#count-incidents:has-text("2")')
@@ -744,6 +746,7 @@ def run_incidents(b):
     page.click('a[data-tab=incidents]'); page.wait_for_selector('#incidents .incident'); text = page.inner_text('#incidents')
     check('BL-061 what is wrong now comes first, with how long and how bad', text.index('Not on power') < text.index('Earlier') < text.index('stopped unexpectedly') and '40 min so far' in text and 'lowest charge 61%' in text and '3 times in a row' in text, text)
     check('BL-061 an unknown kind is shown as text', '<b>new kind</b>' in text)
+    check('BL-064 a version that did not start is explained', 'A new version did not start' in text and 'went back to the version before' in text)
     page.click('#incidents [data-id="2"] button'); page.wait_for_selector('#count-incidents:has-text("1")')
     check('BL-061 Seen is sent to the server and the number goes down', phone['seen'] == [[2]] and 'New' not in page.inner_text('#incidents [data-id="2"]'))
     phone['down'] = True; page.clock.run_for(61000); page.wait_for_selector('#incidents:has-text("does not answer now")')
