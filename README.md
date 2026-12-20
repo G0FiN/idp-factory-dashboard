@@ -37,8 +37,11 @@ The tab **Incidents** lists what went wrong on the server (BL-061): what is wron
 ## Database
 The tab **Database** draws the tables of the server (BL-062): one block per table with its purpose, its columns and its number of records (live, every 5 seconds), below the tables it links to, with lines for the links. The server reads all of it from the database itself, so a new table or link appears by itself; the purpose of a new table is one sentence in `server/lib/schema.js` of the source, and its tests fail while it is missing.
 
+## Infrastructure
+The tab **Infrastructure** draws every part of the product and how they are connected (BL-066): the app and this dashboard on GitHub Pages, GitHub, the Cloudflare Worker (the fixed address), Google (sign-in) and, inside the Pixel 8, the tunnel, the server, the updater and the two databases. Each block says whether it works and why, every 10 seconds while the tab is open. The pages, GitHub and the Worker are checked from this device; the parts on the phone report through the server's measurements. When the Worker answers but the phone does not, the tunnel is shown down and what is behind it unknown.
+
 ## Token
-The source repository is private, so the dashboard asks for your own fine-grained token: only `idp-tracker-source`, **Contents: Read and write** (write is for your answers, checks and ideas, BL-030 and BL-027), with an expiry date. It is stored in this browser's local storage and sent only to `api.github.com`; the Content-Security-Policy allows that address and the phone server, which gets its own key and never this token. **Settings, Forget token** removes it and the saved data; revoke it on GitHub to stop it everywhere.
+The source repository is private, so the dashboard asks for your own fine-grained token: only `idp-tracker-source`, **Contents: Read and write** (write is for your answers, checks and ideas, BL-030 and BL-027), with an expiry date. It is stored in this browser's local storage and sent only to `api.github.com`; the Content-Security-Policy allows that address, this site itself (to check the app's page) and the phone server, which gets its own key and never this token. **Settings, Forget token** removes it and the saved data; revoke it on GitHub to stop it everywhere.
 
 Note: GitHub Pages sites of one account share the origin `g0fin.github.io`, so other Pages sites of this account (IDP Tracker itself) could read the token from local storage. All of them are your own code.
 

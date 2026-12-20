@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.5.1 */
+/* factory-dashboard-v1.6.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -203,3 +203,21 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .col-type { white-space: nowrap; }
 .link-line { fill: none; stroke: var(--axis); stroke-width: 1.5; }
 .link-end { fill: var(--axis); }
+
+/* Infrastructure (BL-066) */
+.infra-body { position: relative; display: grid; gap: 30px; padding: 4px 0 8px; }
+.infra-body svg.links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 0; }
+.infra-body .layer { flex-wrap: wrap; width: auto; min-width: 0; }
+.infra-card { position: relative; z-index: 1; width: min(210px, calc(33vw - 22px)); min-width: 104px; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 12px; padding: 8px 10px; display: grid; gap: 3px; align-content: start; }
+.infra-card header { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; justify-content: space-between; font-size: .9rem; }
+.infra-card .about { font-size: .74rem; }
+.infra-card .why { font-size: .78rem; overflow-wrap: anywhere; }
+.infra-card.ok { border-left-color: var(--accent); }
+.infra-card.warn { border-left-color: var(--warning); }
+.infra-card.down { border-left-color: var(--critical); }
+.infra-card.unknown { border-left-style: dashed; }
+.phone-box { position: relative; display: grid; gap: 30px; padding: 10px 6px 12px; border: 1.5px dashed var(--axis); border-radius: 16px; }
+.phone-box > header { position: relative; z-index: 1; font-size: .85rem; padding: 0 6px; }
+.phone-box.warn { border-color: var(--warning); }
+.link-line.broken { stroke: var(--critical); stroke-dasharray: 6 4; }
+.infra-legend { list-style: none; padding: 0; font-size: .78rem; display: flex; flex-wrap: wrap; gap: 2px 14px; }

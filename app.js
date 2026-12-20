@@ -1,17 +1,18 @@
-/* factory-dashboard-v1.5.1 */
+/* factory-dashboard-v1.6.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.5.1';
+  const VERSION = '1.6.0';
+  window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
   const OUTBOX_KEY = 'idp_factory_dashboard_outbox_v1';
   const SENT_KEEP_MS = 24 * 3600 * 1000;
   const REFRESH_MS = 60000;
-  const TABS = ['conveyor', 'agents', 'stuck', 'waiting', 'throughput', 'server', 'incidents', 'database'];
+  const TABS = ['conveyor', 'agents', 'stuck', 'waiting', 'throughput', 'server', 'incidents', 'database', 'infrastructure'];
   const KIND = { question: 'Question', decision: 'Decision', action: 'Action', verify: 'Check' };
-  const { Model, GitHub, ServerPage, Incidents, Database } = window;
+  const { Model, GitHub, ServerPage, Incidents, Database, Infrastructure } = window;
 
   const $ = (id) => document.getElementById(id);
   const state = { token: null, raw: null, savedAt: null, loading: false, error: null, offline: false, lastTry: 0, outbox: [], sending: false };
@@ -252,7 +253,8 @@
   const serverPage = ServerPage.create({ h, svg, $, ago, badge, stat, api });
   const incidents = Incidents.create({ h, $, badge, plural, api });
   const database = Database.create({ h, svg, $, api });
-  const pages = { server: serverPage, incidents, database };
+  const infrastructure = Infrastructure.create({ h, svg, $, badge, api, github: () => ({ savedAt: state.savedAt, error: state.error }) });
+  const pages = { server: serverPage, incidents, database, infrastructure };
 
   // ---------- screens ----------
   function showOnly(id) {
@@ -622,7 +624,7 @@
     for (const id of ['repo-name', 'repo-name-2', 'repo-name-3']) $(id).textContent = GitHub.REPO;
     $('version').textContent = VERSION;
     $('token-form').addEventListener('submit', submitToken);
-    $('refresh').addEventListener('click', () => { refresh(); serverPage.refresh(); if (!$('database').hidden) database.refresh(); });
+    $('refresh').addEventListener('click', () => { refresh(); serverPage.refresh(); if (!$('database').hidden) database.refresh(); infrastructure.refresh(); });
     $('settings-btn').addEventListener('click', () => showOnly('settings'));
     $('settings-close').addEventListener('click', () => showTab(currentTab()));
     $('forget').addEventListener('click', forget);
@@ -637,7 +639,7 @@
     setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, REFRESH_MS);
     setInterval(renderStatus, 30000);
     let resized = 0;
-    window.addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (state.raw && !$('throughput').hidden) renderThroughput(data()); serverPage.redraw(); database.redraw(); }, 200); });
+    window.addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (state.raw && !$('throughput').hidden) renderThroughput(data()); serverPage.redraw(); database.redraw(); infrastructure.redraw(); }, 200); });
 
     window.addEventListener('online', () => flush());
     state.token = localStorage.getItem(TOKEN_KEY);
