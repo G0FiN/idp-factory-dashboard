@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.4.1 */
+/* factory-dashboard-v1.5.0 */
 // The tab "Server" (BL-060): how the phone server is doing, live and for a day, a week or 30 days.
 // The server's address and its read-only key lie in the private source repository, read with the owner's GitHub token.
 (function (root) {
@@ -75,9 +75,9 @@
     return out;
   }
 
-  function create({ h, svg, $, ago, badge, stat, GitHub, token }) {
+  function create({ h, svg, $, ago, badge, stat, api }) {
     const page = $('server');
-    let access = null, data = null, problem = null, period = 'day', timer = 0, busy = false, historyAt = 0, shown = false;
+    let data = null, problem = null, period = 'day', timer = 0, busy = false, historyAt = 0, shown = false;
     const tables = new Set(); // charts shown as a table
     try { data = JSON.parse(localStorage.getItem(DATA_KEY) || 'null'); } catch (e) { /* a broken copy is not used */ }
     const saved = localStorage.getItem(PERIOD_KEY);
@@ -87,21 +87,7 @@
     const date = (t) => new Date(t).toLocaleDateString('en', { month: 'short', day: 'numeric' });
     const since = (t) => (known(t) ? `since ${date(t)}, ${clock(t)}` : '-');
 
-    async function read(withHistory, again) {
-      access = access || await GitHub.readJson(token(), 'server/metrics-key.json');
-      if (!access) throw new Error('The key for the server is not in the repository (server/metrics-key.json).');
-      let res;
-      try {
-        res = await fetch(access.url + '/api/metrics' + (withHistory ? '?period=' + period : ''),
-          { cache: 'no-store', headers: { Authorization: 'Bearer ' + access.key }, signal: AbortSignal.timeout(15000) });
-      } catch (e) {
-        const err = new Error(navigator.onLine === false ? 'No connection on this device.' : 'The server does not answer.'); err.silent = true; throw err;
-      }
-      if (res.status === 401 && !again) { access = null; return read(withHistory, true); } // the key was replaced
-      if (res.status === 401) throw new Error('The server refuses the key. Run server/deploy.sh in the source repository.');
-      if (!res.ok) { const err = new Error(`The server answered ${res.status}.`); err.silent = true; throw err; }
-      return res.json();
-    }
+    const read = (withHistory) => api.call('/api/metrics' + (withHistory ? '?period=' + period : ''));
 
     async function refresh(force) {
       if (busy && !force) return;
@@ -266,9 +252,31 @@
       timer = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, LIVE_MS);
     }
     function hide() { if (shown) { shown = false; clearInterval(timer); $('tooltip').hidden = true; } }
-    function forget() { hide(); access = data = problem = null; historyAt = 0; localStorage.removeItem(DATA_KEY); localStorage.removeItem(PERIOD_KEY); page.replaceChildren(); }
+    function forget() { hide(); data = problem = null; historyAt = 0; localStorage.removeItem(DATA_KEY); localStorage.removeItem(PERIOD_KEY); page.replaceChildren(); }
     return { show, hide, forget, refresh: () => { if (shown) refresh(true); }, redraw: () => { if (shown) renderCharts(); } };
   }
 
-  root.ServerPage = { create, warnings, ticks, pieces };
+  // The phone server's address and key lie in the private source repository, read with the owner's GitHub token.
+  // The GitHub token itself never goes to the server.
+  function connect(GitHub, token) {
+    let access = null;
+    async function call(path, body, again) {
+      access = access || await GitHub.readJson(token(), 'server/metrics-key.json');
+      if (!access) throw new Error('The key for the server is not in the repository (server/metrics-key.json).');
+      let res;
+      try {
+        res = await fetch(access.url + path, { cache: 'no-store', method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
+          headers: { Authorization: 'Bearer ' + access.key, ...(body ? { 'Content-Type': 'application/json' } : {}) }, signal: AbortSignal.timeout(15000) });
+      } catch (e) {
+        const err = new Error(navigator.onLine === false ? 'No connection on this device.' : 'The server does not answer.'); err.silent = true; err.away = navigator.onLine !== false; throw err;
+      }
+      if (res.status === 401 && !again) { access = null; return call(path, body, true); } // the key was replaced
+      if (res.status === 401) throw new Error('The server refuses the key. Run server/deploy.sh in the source repository.');
+      if (!res.ok) { const err = new Error(`The server answered ${res.status}.`); err.silent = true; err.away = res.status >= 500; throw err; }
+      return res.json();
+    }
+    return { call, forget: () => { access = null; } };
+  }
+
+  root.ServerPage = { connect, create, warnings, ticks, pieces };
 })(typeof window === 'undefined' ? globalThis : window);

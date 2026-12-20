@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.4.1 */
+/* factory-dashboard-v1.5.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -182,3 +182,24 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .scroll { max-height: 240px; overflow: auto; }
 .table th[scope="row"] { font-weight: 400; color: var(--muted); width: 45%; }
 .table td { overflow-wrap: anywhere; }
+
+/* Incidents (BL-061) and the database schema (BL-062) */
+.count:not(:empty)#count-incidents { background: var(--critical-soft); color: var(--critical); }
+.incident.open { border: 1px solid var(--critical); }
+.status-line { font-size: .85rem; color: var(--muted); }
+.schema { min-width: 0; }
+.schema-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; overflow-x: auto; padding: 4px 2px 8px; }
+.schema-body svg.links { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.layer { display: flex; gap: 12px; justify-content: safe center; align-items: flex-start; position: relative; width: max-content; min-width: 100%; }
+.table-card { position: relative; flex: 0 0 auto; width: min(260px, calc(50vw - 30px)); min-width: 160px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; align-content: start; }
+.table-card header { display: grid; gap: 0; }
+.table-card .rows { font-size: .8rem; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.table-card .about { font-size: .78rem; }
+.columns { list-style: none; padding: 0; display: grid; gap: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .74rem; }
+.columns li { display: flex; justify-content: space-between; gap: 6px; border-top: 1px solid var(--border); padding-top: 2px; }
+.col-name { flex: 1 1 auto; min-width: 5em; overflow-wrap: anywhere; }
+.col-name.key { font-weight: 700; }
+.col-link { color: var(--accent); text-align: right; overflow-wrap: break-word; min-width: 0; }
+.col-type { white-space: nowrap; }
+.link-line { fill: none; stroke: var(--axis); stroke-width: 1.5; }
+.link-end { fill: var(--axis); }

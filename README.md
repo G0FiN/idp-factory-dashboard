@@ -31,6 +31,12 @@ In **Waiting for you** and in an item's details every open point has buttons: a 
 ## Server
 The tab **Server** shows how the phone server of IDP Tracker is doing (BL-060): warnings first, the newest values every 10 seconds, charts for a day, a week or 30 days, and details of the phone, the programs and the database. The server measures itself every minute and keeps 30 days (`server/lib/metrics.js` in the source). Its address and a read-only key lie in the source repository (`server/metrics-key.json`), read with your GitHub token, so there is nothing to set up. The server is asked only while this tab is open and visible. The last values stay on the device, so a silent server still shows when it answered last.
 
+## Incidents
+The tab **Incidents** lists what went wrong on the server (BL-061): what is wrong now first, then earlier ones, with when, how long, how bad and what to do. The server checks itself every minute and keeps them a year; a short stop for an update is not one. The number on the tab counts the incidents not seen yet and is asked every minute, also on other tabs; **Seen** is stored on the server, so it holds on every device. A server that does not answer at all shows as an incident too.
+
+## Database
+The tab **Database** draws the tables of the server (BL-062): one block per table with its purpose, its columns and its number of records (live, every 5 seconds), below the tables it links to, with lines for the links. The server reads all of it from the database itself, so a new table or link appears by itself; the purpose of a new table is one sentence in `server/lib/schema.js` of the source, and its tests fail while it is missing.
+
 ## Token
 The source repository is private, so the dashboard asks for your own fine-grained token: only `idp-tracker-source`, **Contents: Read and write** (write is for your answers, checks and ideas, BL-030 and BL-027), with an expiry date. It is stored in this browser's local storage and sent only to `api.github.com`; the Content-Security-Policy allows that address and the phone server, which gets its own key and never this token. **Settings, Forget token** removes it and the saved data; revoke it on GitHub to stop it everywhere.
 
