@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=1.6.0">
+  <link rel="stylesheet" href="styles.css?v=1.7.0">
 </head>
 <body>
   <div class="shell">
@@ -48,17 +48,19 @@
         </form>
       </section>
 
-      <nav class="tabs" id="tabs" aria-label="Views" hidden>
-        <a href="#conveyor" data-tab="conveyor">Conveyor</a>
-        <a href="#agents" data-tab="agents">Agents</a>
-        <a href="#stuck" data-tab="stuck">Stuck <span class="count" id="count-stuck"></span></a>
-        <a href="#waiting" data-tab="waiting">Waiting for you <span class="count" id="count-waiting"></span></a>
-        <a href="#throughput" data-tab="throughput">Throughput</a>
-        <a href="#server" data-tab="server">Server</a>
-        <a href="#incidents" data-tab="incidents">Incidents <span class="count" id="count-incidents"></span></a>
-        <a href="#database" data-tab="database">Database</a>
-        <a href="#infrastructure" data-tab="infrastructure">Infrastructure</a>
+      <!-- BL-067: the start page is one card per section; on a wide screen it stays as a menu at the left -->
+      <nav class="home" id="home" aria-label="Sections" hidden>
+        <a href="#waiting" data-tab="waiting" class="home-card"><b>Waiting for you <span class="count" id="count-waiting"></span></b><span class="home-line" id="line-waiting">Questions, decisions and checks</span></a>
+        <a href="#conveyor" data-tab="conveyor" class="home-card"><b>Conveyor</b><span class="home-line" id="line-conveyor">Every item by its stage</span></a>
+        <a href="#agents" data-tab="agents" class="home-card"><b>Agents</b><span class="home-line" id="line-agents">Who works on what</span></a>
+        <a href="#stuck" data-tab="stuck" class="home-card"><b>Stuck <span class="count" id="count-stuck"></span></b><span class="home-line" id="line-stuck">Items that do not move</span></a>
+        <a href="#throughput" data-tab="throughput" class="home-card"><b>Throughput</b><span class="home-line">How fast items move</span></a>
+        <a href="#server" data-tab="server" class="home-card"><b>Server</b><span class="home-line">The phone server, live</span></a>
+        <a href="#incidents" data-tab="incidents" class="home-card"><b>Incidents <span class="count" id="count-incidents"></span></b><span class="home-line">What went wrong on the server</span></a>
+        <a href="#database" data-tab="database" class="home-card"><b>Database</b><span class="home-line">Tables and their records</span></a>
+        <a href="#infrastructure" data-tab="infrastructure" class="home-card"><b>Infrastructure</b><span class="home-line">Every part and its state</span></a>
       </nav>
+      <button class="back-btn" id="back" type="button" hidden>‹ All sections</button>
 
       <section id="conveyor" class="view" hidden></section>
       <section id="agents" class="view" hidden></section>
@@ -90,12 +92,12 @@
   </dialog>
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
-  <script src="model.js?v=1.6.0"></script>
-  <script src="github.js?v=1.6.0"></script>
-  <script src="metrics.js?v=1.6.0"></script>
-  <script src="incidents.js?v=1.6.0"></script>
-  <script src="database.js?v=1.6.0"></script>
-  <script src="infrastructure.js?v=1.6.0"></script>
-  <script src="app.js?v=1.6.0"></script>
+  <script src="model.js?v=1.7.0"></script>
+  <script src="github.js?v=1.7.0"></script>
+  <script src="metrics.js?v=1.7.0"></script>
+  <script src="incidents.js?v=1.7.0"></script>
+  <script src="database.js?v=1.7.0"></script>
+  <script src="infrastructure.js?v=1.7.0"></script>
+  <script src="app.js?v=1.7.0"></script>
 </body>
 </html>
