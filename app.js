@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.9.0 */
+/* factory-dashboard-v1.10.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.9.0';
+  const VERSION = '1.10.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -188,7 +188,14 @@
       if (draft) box.append(textForm(q, 'answer', 'Answer', 'Your answer, in your own words.', (t) => act(q, 'answer', null, t)));
       else {
         if (q.kind === 'action') box.append(confirmButton('Done', 'Tap again: done', () => act(q, 'answer', null, 'Done.')));
-        box.append(h('button', { type: 'button', onclick: () => open('answer') }, 'Answer'));
+        // BL-073: short answers written by the agent; one tap sends one as a typed answer
+        const quick = (Array.isArray(q.quick) ? q.quick : []).filter((x) => typeof x === 'string' && x.trim());
+        const other = (x) => /^(change something|other|something else)\b/i.test(x.trim());
+        for (const text of quick) {
+          if (other(text)) box.append(h('button', { type: 'button', class: 'quick', onclick: () => open('answer') }, text));
+          else box.append(h('button', { type: 'button', class: 'quick', onclick: () => act(q, 'answer', null, text) }, text));
+        }
+        if (!quick.some(other)) box.append(h('button', { type: 'button', onclick: () => open('answer') }, quick.length ? 'Other answer' : 'Answer'));
       }
     }
     return box;

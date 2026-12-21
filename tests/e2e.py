@@ -541,7 +541,9 @@ def actions_repo():
     b = copy.deepcopy(MASTER_BACKLOG)
     b['questions'] += [q('Q-010', 'BL-002', 'verify', 'open', '2026-12-16', 'Second check of BL-002'),
                        q('Q-011', 'GENERAL', 'action', 'open', '2026-12-16', 'Sent from another device'),
-                       q('Q-012', 'GENERAL', 'action', 'open', '2026-12-16', 'Redeploy the script')]
+                       q('Q-012', 'GENERAL', 'action', 'open', '2026-12-16', 'Redeploy the script'),
+                       {**q('Q-013', 'BL-006', 'decision', 'open', '2026-12-17', 'Do you approve the plan of BL-006?'), 'quick': ['Agreed and go', 'Change something']},
+                       {**q('Q-014', 'BL-006', 'question', 'open', '2026-12-17', 'Which colour?'), 'quick': ['A: green', 'B: <b>blue</b>']}]
     next(i for i in b['items'] if i['id'] == 'BL-002')['open_questions'] = ['Q-002', 'Q-010']
     repo['branches'] = {'master': 'm7'}
     repo['commits']['m7'] = [commit('m7', '2026-12-17T09:00:00Z', 'BL-002 Ready')] + repo['commits']['m6']
@@ -603,7 +605,7 @@ def run_actions(b):
     t = badges(page, 'BL-002')
     check('BL-042 with every point answered the card has no yellow badge, only All answered', t == '✓ All answered, waiting for /refine', t)
     still = page.eval_on_selector_all('#waiting .questions .q-actions', "els => els.filter(e => !e.textContent.includes('Sent')).length")
-    check('BL-042 answered points no longer count on the tab', page.inner_text('#count-waiting') == str(still) and still == 2, (page.inner_text('#count-waiting'), still))
+    check('BL-042 answered points no longer count on the tab', page.inner_text('#count-waiting') == str(still) and still == 4, (page.inner_text('#count-waiting'), still))
     mock['repo']['inbox']['m7'] = mock['repo']['inbox']['m7'] + [x['name'] for x in mock['puts']]
     ctx2, page2, _ = open_page(b, token='good')
     t = badges(page2, 'BL-002')
@@ -679,7 +681,19 @@ def run_actions(b):
     text = page.inner_text('#ideas')
     check('a filed idea is shown until it becomes an item, and the device forgets its copy', 'Filed 2026-12-19' in text and 'Sent; the next' not in text, text)
     check('an idea sent from another device is counted', '1 idea from another device' in text, text)
-    check('ideas are not counted as open points', page.inner_text('#count-waiting') == '3', page.inner_text('#count-waiting'))
+    check('ideas are not counted as open points', page.inner_text('#count-waiting') == '5', page.inner_text('#count-waiting'))
+    # BL-073: quick answers written by the agent are buttons; one tap answers
+    labels = buttons(page, 'Q-013').locator('button').all_inner_texts()
+    check('BL-073 a question that needs only agreement shows its short answers as buttons', labels == ['Agreed and go', 'Change something'], labels)
+    labels = buttons(page, 'Q-014').locator('button').all_inner_texts()
+    check('BL-073 a question with options shows them as buttons, as text, with Other answer', labels == ['A: green', 'B: <b>blue</b>', 'Other answer'] and buttons(page, 'Q-014').locator('b').count() == 0, labels)
+    check('BL-073 a point without quick answers keeps its buttons as before', buttons(page, 'Q-012').locator('button').all_inner_texts() == ['Done', 'Answer'], buttons(page, 'Q-012').locator('button').all_inner_texts())
+    puts = len(mock['puts'])
+    buttons(page, 'Q-014').locator('button', has_text='A: green').click()
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-014\"]').textContent.includes('Sent')")
+    check('BL-073 one tap sends that answer, as a typed one', len(mock['puts']) == puts + 1 and mock['puts'][-1]['file']['question'] == 'Q-014' and mock['puts'][-1]['file']['text'] == 'A: green', mock['puts'][-1:])
+    buttons(page, 'Q-013').locator('button', has_text='Change something').click()
+    check('BL-073 "Change something" opens the text box and sends nothing', buttons(page, 'Q-013').locator('textarea').count() == 1 and len(mock['puts']) == puts + 1)
     ctx.close()
 
     # Read-only token
