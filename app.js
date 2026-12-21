@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.7.0 */
+/* factory-dashboard-v1.8.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.7.0';
+  const VERSION = '1.8.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -219,6 +219,9 @@
     $('count-waiting').textContent = needed ? String(needed) : '';
     $('count-waiting').closest('.home-card').classList.toggle('attention', needed > 0);
     $('line-waiting').textContent = needed ? `${plural(needed, 'point')} for you` : 'Nothing waits for you';
+    const nb = document.getElementById('owner-numbers'); // BL-071: the numbers follow what was sent
+    if (nb) nb.replaceWith(numbers(needed));
+    return needed;
   }
 
   // ---------- ideas (BL-027): a new inbox file; the next /refine turns it into an item ----------
@@ -227,7 +230,7 @@
     const box = h('section', { id: 'ideas', class: 'ideas' });
     const draft = drafts.get(IDEA.id);
     if (draft) {
-      box.append(h('h3', null, 'New idea'), textForm(IDEA, 'idea', 'Idea', 'Your idea, in your own words. It is saved as you write it.', (t) => act(IDEA, 'idea', null, t)));
+      box.append(textForm(IDEA, 'idea', 'Idea', 'Your idea, in your own words. It is saved as you write it.', (t) => act(IDEA, 'idea', null, t)));
     } else {
       box.append(h('button', { type: 'button', class: 'primary add-idea', onclick: () => { drafts.set(IDEA.id, { mode: 'idea', text: '' }); updateControls(); const t = document.querySelector('#ideas textarea'); if (t) t.focus(); } }, '+ Add idea'));
     }
@@ -264,7 +267,8 @@
     for (const s of ['token-view', 'settings', ...TABS]) $(s).hidden = s !== id;
     $('home').hidden = !(id === 'home' || (wide.matches && TABS.includes(id)));
     $('back').hidden = wide.matches || !TABS.includes(id);
-    $('refresh').hidden = $('settings-btn').hidden = id === 'token-view';
+    $('refresh').hidden = $('settings-btn').hidden = $('idea-fab').hidden = id === 'token-view';
+    if (id === 'token-view') $('idea-panel').hidden = true;
     for (const [name, p] of Object.entries(pages)) if (name !== id) p.hide();
   }
 
@@ -326,6 +330,8 @@
     renderStuck(view);
     const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#waiting textarea');
     if (!typing) renderWaiting(view);
+    const ideas = document.getElementById('ideas'); // BL-071: the idea box floats over every page
+    if (ideas && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#idea-panel textarea'))) ideas.replaceWith(ideasBox());
     renderThroughput(view);
     refreshDetails(view);
   }
@@ -437,29 +443,72 @@
 
   function renderWaiting(view) {
     const root = $('waiting');
-    const open = Model.waiting(view.questions, Date.now());
+    const all = Model.waiting(view.questions, Date.now());
     const failed = ((state.raw.master.backlog || {}).inbox_failed) || [];
     countWaiting(view);
-    root.replaceChildren(h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, oldest first. Answer here: each answer is saved in the repository at once, and the next /refine applies it to the backlog.'));
-    root.append(ideasBox());
+    // BL-071: what still needs the owner comes first; what he sent is apart, folded, at the bottom
+    const { sent } = splitOpen(all.map((q) => q.id));
+    const open = all.filter((q) => !sent.includes(q.id));
+    root.replaceChildren(numbers(open.length + failed.length),
+      h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, oldest first. Answer here: each answer is saved in the repository at once, and the next /refine applies it to the backlog.'));
     if (failed.length) {
       root.append(h('div', { class: 'failed' }, h('h3', null, 'Could not be applied'),
         h('p', { class: 'muted' }, 'The next agent tells you more and removes these.'),
         h('ul', null, failed.map((f) => h('li', null, h('strong', null, f.question || '?'), ' ', f.text ? `"${f.text}": ` : '', f.error || '')))));
     }
-    if (!open.length) { root.append(emptyNote('Nothing is waiting for you.')); return; }
-    const list = h('ol', { class: 'questions' });
-    for (const q of open) {
+    const row = (q) => {
       questions.set(q.id, q);
-      list.append(h('li', null,
+      return h('li', { 'data-q-row': q.id },
         h('div', { class: 'q-head' },
           h('a', { href: repoUrl('docs/backlog/QUESTIONS.md') + '#' + q.id.toLowerCase(), target: '_blank', rel: 'noopener' }, q.id),
           badge('plain', KIND[q.kind] || q.kind), itemLink(q.item, view),
           h('span', { class: 'muted age' }, q.ageDays === null ? '' : q.ageDays === 0 ? 'asked today' : `asked ${days(q.ageDays)} ago`)),
         h('p', null, q.title),
-        controls(q)));
+        controls(q));
+    };
+    if (open.length) root.append(h('ol', { class: 'questions', id: 'open-points' }, open.map(row)));
+    else root.append(emptyNote(sent.length ? 'Nothing else is waiting for you.' : 'Nothing is waiting for you.'));
+    if (sent.length) {
+      root.append(h('details', { class: 'sent-box', id: 'sent-points' },
+        h('summary', null, `Sent, waiting for /refine (${sent.length})`),
+        h('ol', { class: 'questions' }, all.filter((q) => sent.includes(q.id)).map(row))));
     }
-    root.append(list);
+  }
+
+  // BL-071: the owner's numbers: handled today, in 7 days and in total, and how many wait
+  function numbers(waitingNow) {
+    const local = (ms) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+    const b = state.raw.master.backlog || {};
+    const sentNow = state.outbox.map((a) => ({ type: a.type, verdict: a.verdict, day: local(a.sentAt || Date.parse(a.body.at) || Date.now()) }));
+    const n = Model.handled(b.questions || [], b.idea_dates || [], sentNow, local(Date.now()));
+    const note = (x) => [plural(x.answers, 'answer'), `${x.passed} passed`, `${x.failed} failed`, plural(x.ideas, 'idea')].join(' · ');
+    return h('div', { id: 'owner-numbers' },
+      h('div', { class: 'stats owner-numbers' },
+        stat('Today', String(n.today.all), note(n.today)),
+        stat('7 days', String(n.week.all), note(n.week)),
+        stat('In total', String(n.total.all), note(n.total)),
+        stat('Waiting', String(waitingNow), waitingNow ? 'for you now' : 'nothing for you')),
+      h('p', { class: 'muted owner-breakdown' }, `Today: ${note(n.today)}`));
+  }
+
+  // BL-071: "+ Add idea" floats on every page; a tap grows it into a text box
+  function renderIdeaPanel() {
+    const panel = $('idea-panel');
+    panel.replaceChildren(h('div', { class: 'idea-head' }, h('h3', null, 'New idea'),
+      h('button', { type: 'button', class: 'icon-btn', id: 'idea-close', 'aria-label': 'Close', onclick: closeIdea }, '\u00d7')), ideasBox());
+  }
+  function openIdea() {
+    if (!drafts.get(IDEA.id)) drafts.set(IDEA.id, { mode: 'idea', text: '' });
+    renderIdeaPanel();
+    $('idea-panel').hidden = false; $('idea-fab').setAttribute('aria-expanded', 'true');
+    requestAnimationFrame(() => { $('idea-panel').classList.add('shown'); const t = $('idea-panel').querySelector('textarea'); if (t) t.focus(); });
+  }
+  function closeIdea() {
+    const panel = $('idea-panel');
+    panel.classList.remove('shown'); $('idea-fab').setAttribute('aria-expanded', 'false');
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setTimeout(() => { if (!panel.classList.contains('shown')) panel.hidden = true; }, reduce ? 0 : 180);
+    $('idea-fab').focus();
   }
 
   // The item of a question: its number and title open its details (BL-039); text only, never HTML
@@ -641,6 +690,8 @@
     $('forget').addEventListener('click', forget);
     $('details-close').addEventListener('click', () => $('details').close());
     $('details').addEventListener('close', () => { detailsId = null; });
+    $('idea-fab').addEventListener('click', () => ($('idea-panel').hidden ? openIdea() : closeIdea()));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('idea-panel').hidden) closeIdea(); });
     $('details').addEventListener('click', (e) => { if (e.target === $('details')) $('details').close(); });
     localStorage.removeItem(TAB_KEY); // the last tab is no longer remembered (BL-039)
     // Back: the phone's own Back after a card goes back in history; the button does the same, or opens the cards

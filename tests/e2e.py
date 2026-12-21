@@ -356,10 +356,10 @@ def run(b):
     check('an address with a tab opens that tab', page.is_visible('#conveyor') and not page.is_visible('#waiting'))
     tab(page, 'agents'); page.click('#settings-btn'); page.click('#settings-close')
     check('switching tabs works as before', page.is_visible('#agents'))
-    page.goto(APP + '#waiting'); page.wait_for_selector('#waiting li')
+    page.goto(APP + '#waiting'); page.wait_for_selector('#waiting li', state='attached')
     head = page.locator('#waiting .questions li', has_text='Q-002').locator('.item-link')
     check('a question shows the number and title of its item', head.count() == 1 and head.inner_text().startswith('BL-002 '), head.all_inner_texts())
-    page.set_viewport_size({'width': 390, 'height': 300}); page.evaluate('window.scrollTo(0, 120)'); y = page.evaluate('window.scrollY')
+    page.set_viewport_size({'width': 390, 'height': 300}); head.scroll_into_view_if_needed(); page.evaluate('window.scrollBy(0, -20)'); y = page.evaluate('window.scrollY')
     head.click()
     check('a tap on the item opens its details', page.is_visible('#details') and page.inner_text('#details-title').startswith('BL-002 '), page.inner_text('#details-title'))
     page.click('#details-close')
@@ -540,8 +540,15 @@ def run_actions(b):
     check('a question has Answer', buttons(page, 'Q-006').locator('button', has_text='Answer').count() == 1)
     check('an action has Done and Answer', buttons(page, 'Q-012').locator('button', has_text='Done').count() == 1)
     check('a question about no item says General and opens nothing', page.locator('#waiting .questions li', has_text='Q-012').locator('.item-link').count() == 0 and 'General' in page.locator('#waiting .questions li', has_text='Q-012').inner_text())
+    page.click('#sent-points summary')
+    check('BL-071 points already sent are apart, folded, under "Sent, waiting for /refine"', 'Sent, waiting for /refine (1)' in page.inner_text('#sent-points summary') and page.locator('#open-points [data-q-row="Q-011"]').count() == 0)
     check('an action already in the inbox shows as being applied, without buttons', 'Sent; the next /refine applies it' in buttons(page, 'Q-011').inner_text() and buttons(page, 'Q-011').locator('button').count() == 0)
 
+    # BL-071: the owner's numbers at the top; they follow what he sends
+    value = lambda i: page.locator('#owner-numbers .stat').nth(i).locator('.stat-value').inner_text()
+    labels = page.locator('#owner-numbers .stat-label').all_inner_texts()
+    check('BL-071 a line of numbers: today, 7 days, in total, waiting', labels == ['Today', '7 days', 'In total', 'Waiting'] and value(3) == page.inner_text('#count-waiting'), (labels, value(3)))
+    today0, total0 = int(value(0)), int(value(2))
     # OK needs a second tap
     buttons(page, 'Q-002').locator('button', has_text='OK').click()
     check('one tap on OK sends nothing and asks to confirm', not mock['puts'] and 'Tap again' in buttons(page, 'Q-002').inner_text())
@@ -551,6 +558,7 @@ def run_actions(b):
     page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-002\"]').textContent.includes('Sent')")
     put = mock['puts'][-1] if mock['puts'] else {}
     check('a passed check is one new file in the inbox on master', len(mock['puts']) == 1 and re.fullmatch(r'\d{8}T\d{6}Z-Q-002-[0-9a-f]{6}\.json', put.get('name', '')) and put['branch'] == 'master', put)
+    check('BL-071 a check passed here counts at once today and in total', int(value(0)) > today0 and int(value(2)) > total0 and 'passed' in page.inner_text('#owner-numbers'), (value(0), today0))
     f = put.get('file', {})
     check('the file says what was decided', f.get('schema') == 1 and f.get('type') == 'check' and f.get('question') == 'Q-002' and f.get('verdict') == 'pass' and f.get('device') == 'dashboard ' + VERSION, f)
     check('the commit is named BL-000, so it is not an iteration', put.get('message') == 'BL-000 Dashboard: Q-002 passed', put.get('message'))
@@ -594,8 +602,8 @@ def run_actions(b):
     buttons(page, 'Q-012').locator('button', has_text='Done').click(); buttons(page, 'Q-012').locator('button', has_text='Tap again').click()
     page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-012\"]').textContent.includes('Waiting for a connection')")
     check('offline an action waits on the device', 'Waiting for a connection' in buttons(page, 'Q-012').inner_text() and len(mock['puts']) == 3)
-    page.reload(); page.wait_for_selector('#waiting li')
-    check('a waiting action survives closing the dashboard', 'Waiting for a connection' in buttons(page, 'Q-012').inner_text())
+    page.reload(); page.wait_for_selector('#waiting li', state='attached')
+    check('a waiting action survives closing the dashboard', 'Waiting for a connection' in buttons(page, 'Q-012').text_content())
     mock['offline'] = False
     page.click('#refresh')
     page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-012\"]').textContent.includes('Sent')")
@@ -621,8 +629,18 @@ def run_actions(b):
     left = page.evaluate("JSON.parse(localStorage.getItem('idp_factory_dashboard_outbox_v1') || '[]').map(a => a.question)")
     check('the device forgets actions once they are applied', left == [], left)
 
+    # BL-071: "+ Add idea" floats on every page and opens a text box
+    on_every = []
+    for t in ('waiting', 'conveyor', 'server', 'throughput'):
+        tab(page, t); on_every.append(page.is_visible('#idea-fab'))
+    tab(page, 'waiting')
+    check('BL-071 the idea button floats on every page, and no longer sits in Waiting for you', all(on_every) and page.locator('#waiting #ideas').count() == 0, on_every)
+    page.click('#idea-fab'); page.wait_for_timeout(250)
+    check('BL-071 a tap opens a floating text box, ready to type', page.is_visible('#idea-panel') and 'shown' in page.get_attribute('#idea-panel', 'class') and page.evaluate("document.activeElement.closest('#idea-panel') !== null"))
+    page.keyboard.press('Escape'); page.wait_for_timeout(300)
+    check('BL-071 Escape closes it', not page.is_visible('#idea-panel') and page.get_attribute('#idea-fab', 'aria-expanded') == 'false')
     # Ideas (BL-027): one text, a new inbox file; listed until an agent run files it and turns it into an item
-    page.click('#ideas .add-idea')
+    page.click('#idea-fab'); page.wait_for_timeout(250)
     send = page.locator('#ideas button', has_text='Send')
     check('an idea cannot be sent empty', send.is_disabled())
     page.fill('#ideas textarea', 'Темна тема | для ночі\nі більший шрифт')

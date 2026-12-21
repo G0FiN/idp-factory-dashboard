@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.7.0 */
+/* factory-dashboard-v1.8.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -233,3 +233,27 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .phone-box.warn { border-color: var(--warning); }
 .link-line.broken { stroke: var(--critical); stroke-dasharray: 6 4; }
 .infra-legend { list-style: none; padding: 0; font-size: .78rem; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+
+/* BL-071: the owner's numbers, sent points apart, and the floating "+ Add idea" */
+.owner-numbers { margin-bottom: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.owner-numbers .stat { padding: 8px 10px; }
+.owner-numbers .stat-value { font-size: 1.3rem; }
+@media (max-width: 600px) { .owner-numbers .stat-note { display: none; } }
+.owner-breakdown { font-size: .8rem; margin: -4px 0 10px; }
+.sent-box { margin-top: 14px; background: var(--surface); border-radius: 14px; padding: 10px 14px; }
+.sent-box summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+.sent-box .questions { margin-top: 10px; }
+.shell { padding-bottom: 96px; }
+.idea-fab { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); z-index: 20; width: 58px; height: 58px; border: 0; border-radius: 50%;
+  background: var(--accent); color: var(--bg); display: grid; place-items: center; box-shadow: 0 6px 20px rgb(0 0 0 / .35); transition: transform .18s ease; }
+.idea-fab .icon { width: 26px; height: 26px; stroke-width: 2.4; transition: transform .18s ease; }
+.idea-fab[aria-expanded="true"] .icon { transform: rotate(45deg); }
+.idea-fab:active { transform: scale(.94); }
+.idea-panel { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 70px); z-index: 20; width: min(420px, calc(100vw - 36px));
+  max-height: min(70vh, 560px); overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 12px 14px; box-shadow: 0 12px 36px rgb(0 0 0 / .4);
+  transform-origin: bottom right; transform: scale(.4) translateY(30px); opacity: 0; transition: transform .18s ease, opacity .18s ease; }
+.idea-panel.shown { transform: none; opacity: 1; }
+.idea-panel .ideas { background: none; padding: 0; margin: 0; }
+.idea-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.idea-head h3 { font-size: 1rem; }
+@media (prefers-reduced-motion: reduce) { .idea-panel, .idea-fab, .idea-fab .icon { transition: none; } }
