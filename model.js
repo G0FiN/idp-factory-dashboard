@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.10.0 */
+/* factory-dashboard-v1.11.0 */
 // Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
 // The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
 (function (root) {
@@ -203,5 +203,12 @@
     return out;
   }
 
-  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after, handled };
+  // BL-074: a check for the owner ends with the test that covers it, "(test: ...)", or "(by hand only: why)"
+  function checkTest(text) {
+    const m = /^(.*?)\s*\((test|by hand only): (.*\S)\)\s*$/s.exec(String(text || ''));
+    if (!m) return { text: String(text || ''), test: null, byHand: null };
+    return { text: m[1], test: m[2] === 'test' ? m[3] : null, byHand: m[2] === 'test' ? null : m[3] };
+  }
+
+  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after, handled, checkTest };
 })(typeof window !== 'undefined' ? window : globalThis);

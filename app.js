@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.10.0 */
+/* factory-dashboard-v1.11.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.10.0';
+  const VERSION = '1.11.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -470,7 +470,7 @@
           h('a', { href: repoUrl('docs/backlog/QUESTIONS.md') + '#' + q.id.toLowerCase(), target: '_blank', rel: 'noopener' }, q.id),
           badge('plain', KIND[q.kind] || q.kind), itemLink(q.item, view),
           h('span', { class: 'muted age' }, q.ageDays === null ? '' : q.ageDays === 0 ? 'asked today' : `asked ${days(q.ageDays)} ago`)),
-        h('p', null, q.title),
+        h('p', null, checkText(q.title)),
         controls(q));
     };
     if (open.length) root.append(h('ol', { class: 'questions', id: 'open-points' }, open.map(row)));
@@ -583,6 +583,13 @@
     $('idea-fab').focus();
   }
 
+  // BL-074: the text of a check, and the automated test that covers it (or why only a person can check it) apart
+  function checkText(raw) {
+    const c = Model.checkTest(raw);
+    if (!c.test && !c.byHand) return c.text;
+    return h('span', null, c.text, ' ', h('span', { class: 'check-test' }, c.test ? `Test: ${c.test}` : `By hand only: ${c.byHand}`));
+  }
+
   // The item of a question: its number and title open its details (BL-039); text only, never HTML
   function itemLink(id, view) {
     const it = view.items.find((x) => x.id === id);
@@ -680,9 +687,9 @@
         h('ul', { class: 'detail-questions' }, it.open_questions.map((id) => {
           const x = q.get(id);
           if (x) questions.set(id, x);
-          return h('li', null, `${id}: ${(x || {}).title || ''}`, x && x.status === 'open' ? controls(x) : null);
+          return h('li', null, `${id}: `, checkText((x || {}).title || ''), x && x.status === 'open' ? controls(x) : null);
         }))) : null,
-      (it.checks || []).length ? h('div', null, h('h3', null, 'Your checks after /release'), h('ul', null, it.checks.map((c) => h('li', null, c)))) : null,
+      (it.checks || []).length ? h('div', null, h('h3', null, 'Your checks after /release'), h('ul', { class: 'owner-checks' }, it.checks.map((c) => h('li', null, checkText(c))))) : null,
       h('h3', null, 'Log'),
       h('ul', { class: 'log' }, (it.log || []).map((l) => h('li', null, h('span', { class: 'muted' }, l.date), ' ', l.text))),
       h('p', null, h('a', { href: repoUrl(it.file, it.via), target: '_blank', rel: 'noopener' }, 'Open the item on GitHub'))].filter(Boolean));

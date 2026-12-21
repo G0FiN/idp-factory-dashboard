@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.10.0 */
+/* factory-dashboard-v1.11.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -264,3 +264,4 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .refine-bar { margin-top: 10px; height: 8px; border-radius: 4px; background: var(--border, rgba(127,127,127,.25)); overflow: hidden; }
 .refine-bar span { display: block; height: 100%; background: var(--accent, #4f8cff); transition: width .3s; }
 .refine-report { margin: 10px 0 0; white-space: pre-wrap; font: inherit; font-size: .9rem; max-height: 50vh; overflow: auto; }
+.check-test { display: block; margin-top: 2px; font-size: .8rem; color: var(--muted); }
