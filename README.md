@@ -5,7 +5,7 @@ The control room of the IDP Tracker "software factory": a PWA that shows, close 
 - **Conveyor**: a column per stage (Intake, Refinement, Ready to plan, Queue, Build, Owner check, Done), cards with days on the stage, commits (iterations), open points, the agent branch and blocked or stuck marks.
 - **Agents**: every `claude/*` branch with work that is not in `master`, its last commit and its items.
 - **Stuck**: blocked items, and items in Build without a commit for 2 days.
-- **Waiting for you**: open points of `docs/backlog/QUESTIONS.md`, oldest first.
+- **Waiting for you**: open points of `docs/backlog/QUESTIONS.md`, oldest first; at the top your numbers (handled today, in 7 days, in total: answers, checks passed and failed, ideas; and how many wait); points you already answered are apart, folded under *Sent, waiting for /refine* (BL-071).
 - **Throughput**: items per week that reached Owner check and Done; lead time and cycle times.
 
 Address: `https://g0fin.github.io/idp-factory-dashboard/` (GitHub Pages, branch `main`, root).
@@ -26,6 +26,7 @@ The dashboard opens on its **cards**, one per section, *Waiting for you* first a
 In **Waiting for you** and in an item's details every open point has buttons: a check has **OK** (tap twice) and **Feedback** (your words, sent as they are); a question has **Answer**; an action has **Done** and **Answer**. Each tap adds one new file to `docs/backlog/inbox/` on `master` of the source repository, so two devices never conflict; the owner's next `/refine` in the source applies it to the backlog; no workflow does (owner's decision, Q-129 there). Until then the point says *Sent; the next /refine applies it*, and it no longer counts as open: a card on the Conveyor shows a yellow badge only for points that still need you, a grey *✓ N sent* for the answered ones, or *✓ All answered, waiting for /refine* (BL-042). Offline, the action waits on the device and is sent when the connection is back. If GitHub answers "conflict" because an agent pushed at the same moment, the dashboard tries again by itself after 1, 2 and 4 seconds and shows *Not sent* with *Send again* only if all tries fail (BL-036). An action the source could not apply is listed under *Could not be applied* with the reason.
 
 ## Ideas
+**+ Add idea** is a round button at the bottom right of every page (BL-071): a tap grows it into a floating text box (Send, Cancel, × or Escape closes it); the idea is sent as before.
 **Waiting for you, + Add idea**: one text, kept word for word. It is a new file in the same inbox (`<time>-IDEA-<random>.json`); the next `/refine` in the source files it in `docs/backlog/INTAKE.md` ("Ideas from the dashboard") and turns it into an item or a raw note with its questions (BL-027). The tab lists your ideas until then: sent, from another device, filed.
 
 ## Server

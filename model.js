@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.7.0 */
+/* factory-dashboard-v1.8.0 */
 // Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
 // The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
 (function (root) {
@@ -181,5 +181,27 @@
     return (it.depends_on || []).filter((d) => { const x = items.find((y) => y.id === d); return x && x.status !== 'done' && BUILT.includes(x.status); });
   }
 
-  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after };
+  // BL-071: what the owner handled today, in the last 7 days (today included) and in total: answers, checks passed
+  // and failed, ideas. From the answer dates of QUESTIONS.md, the dates of the dashboard's ideas in INTAKE.md and the
+  // actions this device sent that are not applied yet (`sent`: { type, verdict, day }). Days are YYYY-MM-DD.
+  function handled(questions, ideaDates, sent, today) {
+    const weekFrom = new Date(Date.parse(today + 'T00:00:00Z') - 6 * DAY).toISOString().slice(0, 10);
+    const empty = () => ({ answers: 0, passed: 0, failed: 0, ideas: 0 });
+    const out = { today: empty(), week: empty(), total: empty() };
+    const add = (day, kind) => {
+      out.total[kind] += 1;
+      if (day && day >= weekFrom && day <= today) out.week[kind] += 1;
+      if (day === today) out.today[kind] += 1;
+    };
+    for (const q of questions) {
+      if (q.status !== 'answered' || !q.answered) continue;
+      add(q.answered, q.verdict === 'passed' ? 'passed' : q.verdict === 'failed' ? 'failed' : 'answers');
+    }
+    for (const d of ideaDates || []) add(d, 'ideas');
+    for (const a of sent || []) add(a.day, a.type === 'idea' ? 'ideas' : a.type === 'check' ? (a.verdict === 'pass' ? 'passed' : 'failed') : 'answers');
+    for (const k of Object.keys(out)) out[k].all = out[k].answers + out[k].passed + out[k].failed + out[k].ideas;
+    return out;
+  }
+
+  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after, handled };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -102,5 +102,21 @@ const needs = item('BL-049', 'planned', 'queue', [['2026-12-10', 'planned']], { 
 check('waitsFor: a dependency not built yet, or unknown, holds the item back', M.waitsFor(needs, deps).join() === 'BL-040,BL-041,BL-099', M.waitsFor(needs, deps));
 check('after: a dependency built or in Owner check, not done', M.after(needs, deps).join() === 'BL-042,BL-043', M.after(needs, deps));
 
+// BL-071: the owner's numbers
+{
+  const qs = [
+    { status: 'answered', answered: '2026-12-21', kind: 'question' },
+    { status: 'answered', answered: '2026-12-21', kind: 'verify', verdict: 'passed' },
+    { status: 'answered', answered: '2026-12-16', kind: 'verify', verdict: 'failed' },
+    { status: 'answered', answered: '2026-12-14', kind: 'decision' },
+    { status: 'defaulted', answered: '2026-12-21', kind: 'question' },
+    { status: 'open', answered: null, kind: 'question' }
+  ];
+  const n = M.handled(qs, ['2026-12-21', '2026-12-10'], [{ type: 'check', verdict: 'fail', day: '2026-12-21' }, { type: 'idea', day: '2026-12-21' }], '2026-12-21');
+  check('BL-071 today: answers, passed, failed and ideas, sent ones included', JSON.stringify(n.today) === JSON.stringify({ answers: 1, passed: 1, failed: 1, ideas: 2, all: 5 }), n.today);
+  check('BL-071 the last 7 days include today and six days before', n.week.failed === 2 && n.week.answers === 1 && n.week.ideas === 2 && n.week.all === 6, n.week);
+  check('BL-071 in total everything answered, never what is still open or was decided by default', n.total.answers === 2 && n.total.ideas === 3 && n.total.all === 8, n.total);
+}
+
 console.log(`${passed}/${total} checks passed`);
 process.exit(passed === total ? 0 : 1);
