@@ -222,11 +222,14 @@ def card(page, iid): return page.locator(f'#conveyor .card[data-id="{iid}"]')
 def column_ids(page, stage): return page.eval_on_selector_all(f'#conveyor .column[data-stage="{stage}"] .card', 'els => els.map(e => e.dataset.id)')
 
 
+def tab(page, name):  # opens a section the way a card does (BL-067), from wherever the page is
+    page.evaluate('(n) => { location.hash = n; }', name); page.wait_for_timeout(50)
+
 def run(b):
     # --- no token ---
     mock['repo'] = initial_repo()
     ctx, page, errors = open_page(b)
-    check('without a token the token screen is shown', page.is_visible('#token-view') and not page.is_visible('#tabs'))
+    check('without a token the token screen is shown', page.is_visible('#token-view') and not page.is_visible('#home'))
     check('without a token no backlog data is in the page', page.locator('.card').count() == 0 and 'BL-00' not in page.inner_text('body'))
     check('the token screen names the repository and the permission', REPO in page.inner_text('#token-view') and 'Contents: Read and write' in page.inner_text('#token-view'))
 
@@ -257,7 +260,7 @@ def run(b):
     check('open points are shown on the card', 'open point' in card(page, 'BL-002').inner_text())
 
     # --- stuck ---
-    page.click('a[data-tab=stuck]')
+    tab(page, 'stuck')
     text = page.inner_text('#stuck')
     check('in progress without a commit for 2 days is stuck', 'BL-004' in text and 'No commit for 3 days' in text, text)
     check('a blocked item is listed with its reason', 'Blocked: Missing API key' in text)
@@ -266,14 +269,14 @@ def run(b):
     check('stuck cards are marked on the conveyor', card(page, 'BL-004').get_attribute('class').count('is-stuck') == 1)
 
     # --- agents ---
-    page.click('a[data-tab=agents]')
+    tab(page, 'agents')
     text = page.inner_text('#agents')
     check('agent branches with work are listed, newest first', text.index('claude/agent-x') < text.index('claude/stale'), text)
     check('merged and non-agent branches are not listed', 'claude/old' not in text and 'feature/other' not in text)
     check('an agent shows its last commit and its items', 'BL-003 Add the tests' in text and '2 commits not in master' in text and 'BL-003' in text)
 
     # --- waiting ---
-    page.click('a[data-tab=waiting]')
+    tab(page, 'waiting')
     text = page.inner_text('#waiting')
     check('open points are listed oldest first', 'Q-002' in text and 'Q-009' in text and text.index('Q-002') < text.index('Q-009'), text)
     check('a question answered on a branch is no longer waiting', 'Q-006' not in text and 'Q-001' not in text)
@@ -281,7 +284,7 @@ def run(b):
     check('the tab shows how many are waiting', page.inner_text('#count-waiting') == '2')
 
     # --- throughput ---
-    page.click('a[data-tab=throughput]')
+    tab(page, 'throughput')
     stats = page.eval_on_selector_all('#throughput .stat', 'els => els.map(e => e.querySelector(".stat-label").textContent + ": " + e.querySelector(".stat-value").textContent)')
     check('lead time is the median from created to Done', 'Lead time: 7 days' in stats, stats)
     check('build time is the median from In progress to Owner check', 'Build: 3.5 days' in stats)
@@ -297,7 +300,7 @@ def run(b):
     check('hovering a week shows its numbers', 'Week of Dec 14' in page.inner_text('#tooltip') and 'Reached Owner check: 1' in page.inner_text('#tooltip'))
 
     # --- details, and text from the repository stays text ---
-    page.click('a[data-tab=conveyor]')
+    tab(page, 'conveyor')
     card(page, 'BL-002').click()
     dlg = page.inner_text('#details')
     check('the details show no empty values', 'null' not in dlg and 'undefined' not in dlg, dlg[:300])
@@ -324,15 +327,36 @@ def run(b):
     check('a new push appears by itself within a minute', '3 commits' in card(page, 'BL-003').inner_text())
     check('the status says when it was updated', 'Updated' in page.inner_text('#status'))
 
-    # --- BL-039: it opens on Waiting for you; a tab in the address still opens that tab ---
-    page.click('a[data-tab=conveyor]')
-    page.goto(APP); page.wait_for_selector('#waiting li')
-    check('a fresh start opens on Waiting for you, not on the tab used last', page.is_visible('#waiting') and not page.is_visible('#conveyor'))
+    # --- BL-039, BL-067: it opens on the cards, Waiting for you first; a section in the address still opens that section ---
+    tab(page, 'conveyor')
+    page.goto(APP); page.wait_for_selector('#home .home-card')
+    cards = page.eval_on_selector_all('#home .home-card', 'cs => cs.map(c => c.dataset.tab)')
+    check('BL-067 a fresh start opens on the cards, not on the section used last', page.is_visible('#home') and not page.is_visible('#conveyor') and not page.is_visible('#waiting') and cards[0] == 'waiting', cards)
+    check('BL-067 every section has its card', cards == ['waiting', 'conveyor', 'agents', 'stuck', 'throughput', 'server', 'incidents', 'database', 'infrastructure'], cards)
+    check('BL-067 the counts on the cards are those of the sections', page.inner_text('#count-waiting') == '2' and page.inner_text('#count-stuck') == '2', (page.inner_text('#count-waiting'), page.inner_text('#count-stuck')))
+    check('BL-067 Waiting for you is highlighted while something waits', 'attention' in page.get_attribute('#home [data-tab=waiting]', 'class') and '2 points for you' in page.inner_text('#home [data-tab=waiting]'))
+    check('BL-067 no sideways scrolling on the cards at 360 px', (page.set_viewport_size({'width': 360, 'height': 800}) or True) and page.evaluate('document.documentElement.scrollWidth <= 360'), page.evaluate('document.documentElement.scrollWidth'))
+    page.set_viewport_size({'width': 390, 'height': 400}); page.evaluate('window.scrollTo(0, 150)'); y = page.evaluate('window.scrollY')
+    page.click('#home [data-tab=stuck]'); page.wait_for_timeout(100)
+    check('BL-067 a card opens its section, with a Back button and no cards', page.is_visible('#stuck') and page.is_visible('#back') and not page.is_visible('#home') and page.url.endswith('#stuck'))
+    page.click('#back'); page.wait_for_timeout(200)
+    check('BL-067 Back returns to the cards at the same place', page.is_visible('#home') and not page.is_visible('#stuck') and page.evaluate('window.scrollY') == y, (y, page.evaluate('window.scrollY')))
+    page.click('#home [data-tab=agents]'); page.wait_for_timeout(100); page.go_back(); page.wait_for_timeout(200)
+    check('BL-067 the phone\'s Back gesture returns to the cards too', page.is_visible('#home') and not page.is_visible('#agents'))
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.goto(APP + '#server'); page.reload(); page.wait_for_selector('#server:not([hidden])')
+    check('BL-067 a link to #server opens Server; Back from it opens the cards', page.is_visible('#server') and not page.is_visible('#home') and (page.click('#back') or True) and page.wait_for_timeout(100) is None and page.is_visible('#home'))
+    page.set_viewport_size({'width': 1200, 'height': 800}); page.wait_for_timeout(200)
+    check('BL-067 on a wide screen the cards are a menu at the left, next to Waiting for you', page.is_visible('#home') and page.is_visible('#waiting') and not page.is_visible('#back')
+          and page.eval_on_selector('#home', 'e => e.getBoundingClientRect().right') <= page.eval_on_selector('#waiting', 'e => e.getBoundingClientRect().left'))
+    page.click('#home [data-tab=conveyor]'); page.wait_for_timeout(100)
+    check('BL-067 the menu stays and marks the open section', page.is_visible('#home') and page.is_visible('#conveyor') and page.get_attribute('#home [data-tab=conveyor]', 'aria-current') == 'page')
+    page.set_viewport_size({'width': 390, 'height': 844}); page.wait_for_timeout(200)
     page.goto(APP + '#conveyor'); page.reload(); page.wait_for_selector('#conveyor .card')
     check('an address with a tab opens that tab', page.is_visible('#conveyor') and not page.is_visible('#waiting'))
-    page.click('a[data-tab=agents]'); page.click('#settings-btn'); page.click('#settings-close')
+    tab(page, 'agents'); page.click('#settings-btn'); page.click('#settings-close')
     check('switching tabs works as before', page.is_visible('#agents'))
-    page.goto(APP); page.wait_for_selector('#waiting li')
+    page.goto(APP + '#waiting'); page.wait_for_selector('#waiting li')
     head = page.locator('#waiting .questions li', has_text='Q-002').locator('.item-link')
     check('a question shows the number and title of its item', head.count() == 1 and head.inner_text().startswith('BL-002 '), head.all_inner_texts())
     page.set_viewport_size({'width': 390, 'height': 300}); page.evaluate('window.scrollTo(0, 120)'); y = page.evaluate('window.scrollY')
@@ -369,7 +393,7 @@ def run(b):
     violations = []
     page.on('console', lambda m: violations.append(m.text) if 'Content Security Policy' in m.text else None)
     page.fill('#token-input', 'good'); page.click('#token-form button'); page.wait_for_selector('#conveyor .card')
-    page.click('a[data-tab=throughput]'); page.click('#throughput button.link'); page.wait_for_timeout(300)
+    tab(page, 'throughput'); page.click('#throughput button.link'); page.wait_for_timeout(300)
     check('the page keeps a Content-Security-Policy that allows only api.github.com and the phone server', "connect-src 'self' https://api.github.com https://idp-tracker.g0fin.workers.dev;" in (page.get_attribute('meta[http-equiv=Content-Security-Policy]', 'content') or ''))
     check('with that policy everything works and nothing is blocked', card(page, 'BL-001').count() == 1 and not violations and not errors, (violations, errors))
     ctx.close()
@@ -397,10 +421,10 @@ def run(b):
     check('commits on the branch release count as iterations', '1 commit' in card(page, 'BL-009').inner_text(), card(page, 'BL-009').inner_text())
     cmp = [u for u in mock['requests'] if '/compare/' in u]
     check('release is compared with master, agent branches with release', any('/compare/m6...r2' in u for u in cmp) and any('/compare/r2...x2' in u for u in cmp), cmp)
-    page.click('a[data-tab=agents]')
+    tab(page, 'agents')
     text = page.inner_text('#agents')
     check('the Agents tab shows what waits for /release, and release is not an agent', 'release: waiting for /release' in text and 'BL-009' in text and 'not in release' in text, text[:400])
-    page.click('a[data-tab=conveyor]'); card(page, 'BL-009').click()
+    tab(page, 'conveyor'); card(page, 'BL-009').click()
     check('a built item shows the checks the release will ask', 'Your checks after /release' in page.inner_text('#details') and 'see the new menu' in page.inner_text('#details'))
     page.click('#details-close')
     check('no script errors with a release branch', not errors, errors)
@@ -511,7 +535,7 @@ def buttons(page, qid): return page.locator(f'#waiting .q-actions[data-q="{qid}"
 def run_actions(b):
     mock['repo'] = actions_repo(); mock['puts'] = []
     ctx, page, errors = open_page(b, token='good')
-    page.click('a[data-tab=waiting]')
+    tab(page, 'waiting')
     check('a check has OK and Feedback', buttons(page, 'Q-002').locator('button', has_text='OK').count() == 1 and buttons(page, 'Q-002').locator('button', has_text='Feedback').count() == 1)
     check('a question has Answer', buttons(page, 'Q-006').locator('button', has_text='Answer').count() == 1)
     check('an action has Done and Answer', buttons(page, 'Q-012').locator('button', has_text='Done').count() == 1)
@@ -624,7 +648,7 @@ def run_actions(b):
     mock['repo'] = actions_repo(); mock['puts'] = []; mock['files'] = set()
     mock['tokens']['good'] = 'ok'
     ctx, page, errors2 = open_page(b, token='readonly')
-    page.click('a[data-tab=waiting]')
+    tab(page, 'waiting')
     buttons(page, 'Q-006').locator('button', has_text='Answer').click()
     buttons(page, 'Q-006').locator('textarea').fill('yes')
     buttons(page, 'Q-006').locator('button', has_text='Send').click()
@@ -636,7 +660,7 @@ def run_actions(b):
     check('after fixing the token Send again sends it', len(mock['puts']) == 1)
 
     # The same buttons in the item details
-    page.click('a[data-tab=conveyor]'); card(page, 'BL-002').click()
+    tab(page, 'conveyor'); card(page, 'BL-002').click()
     check('an item in Owner check has OK and Feedback for each check', page.locator('#details .q-actions[data-q="Q-002"] button', has_text='OK').count() == 1 and page.locator('#details .q-actions[data-q="Q-010"] button', has_text='Feedback').count() == 1)
     page.locator('#details .q-actions[data-q="Q-002"] button', has_text='OK').click(); page.locator('#details .q-actions[data-q="Q-002"] button', has_text='Tap again').click()
     page.wait_for_function("document.querySelector('#details .q-actions[data-q=\"Q-002\"]').textContent.includes('Sent')")
@@ -644,7 +668,7 @@ def run_actions(b):
     # BL-036: an agent pushes at the same moment; GitHub answers "conflict"
     def tick(seconds):
         for _ in range(seconds * 4): page.clock.run_for(250); page.wait_for_timeout(20)
-    page.click('#details-close'); page.click('a[data-tab=waiting]')
+    page.click('#details-close'); tab(page, 'waiting')
     mock['conflicts'] = [409]; tries = mock['put_tries']
     buttons(page, 'Q-012').locator('button', has_text='Done').click(); buttons(page, 'Q-012').locator('button', has_text='Tap again').click()
     tick(2)
@@ -692,7 +716,7 @@ def run_server(b):
     ctx, page, errors = open_page(b, token='good', csp=True)
     refused = []; page.on('console', lambda m: refused.append(m.text) if 'Content Security Policy' in m.text else None)
     check('BL-060 BL-061 on other tabs the server is asked only for incidents', {p for p, _ in phone['requests']} <= {'/api/metrics/incidents'})
-    page.click('a[data-tab=server]'); page.wait_for_selector('#server-charts .chart svg'); text = page.inner_text('#server')
+    tab(page, 'server'); page.wait_for_selector('#server-charts .chart svg'); text = page.inner_text('#server')
     check('BL-060 the newest values are shown', all(x in text for x in ('0.65', '28.4 °C', '80%', 'on power', '12 activities', 'All good')), text)
     check('BL-060 every chart has a line', page.locator('#server-charts .chart').count() == 17 and page.locator('#server-charts .chart:not(:has(.line))').count() == 0)
     check('BL-060 a time without measurements is a gap', page.locator('[data-chart=load1] .line').count() == 2, page.locator('[data-chart=load1] .line').count())
@@ -724,7 +748,7 @@ def run_server(b):
     check('BL-060 a replaced key is read again by itself', phone['requests'][-1][1] == 'Bearer newer' and 'All good' in page.inner_text('#server-now'))
     phone.update(repo_key='old'); page.reload(); page.wait_for_selector('#server-now:has-text("refuses the key")')
     check('BL-060 a key that does not fit is explained', 'server/deploy.sh' in page.inner_text('#server-now'))
-    phone.update(key='metrics-key', repo_key='metrics-key'); page.click('a[data-tab=waiting]'); page.wait_for_timeout(300); n = len(phone['requests'])
+    phone.update(key='metrics-key', repo_key='metrics-key'); tab(page, 'waiting'); page.wait_for_timeout(300); n = len(phone['requests'])
     page.clock.run_for(30000); page.wait_for_timeout(200)
     check('BL-060 on another tab the server is left alone, but for incidents', {p for p, _ in phone['requests'][n:]} <= {'/api/metrics/incidents'}, phone['requests'][n:])
     page.click('#settings-btn'); page.click('#forget')
@@ -742,18 +766,18 @@ def run_incidents(b):
         {'id': 4, 'kind': 'deploy', 'began': t0 - 9000000, 'ended': t0 - 9000000, 'worst': None, 'seen': 1},
         {'id': 1, 'kind': '<b>new kind</b>', 'began': t0 - 90000000, 'ended': t0 - 89000000, 'worst': None, 'seen': 1}]
     ctx, page, errors = open_page(b, token='good', csp=True)
-    page.wait_for_selector('#count-incidents:has-text("2")')
+    page.wait_for_selector('#count-incidents:has-text("2")', state='attached')
     check('BL-061 the tab counts the incidents not seen yet, from any tab', page.inner_text('#count-incidents') == '2')
-    page.click('a[data-tab=incidents]'); page.wait_for_selector('#incidents .incident'); text = page.inner_text('#incidents')
+    tab(page, 'incidents'); page.wait_for_selector('#incidents .incident'); text = page.inner_text('#incidents')
     check('BL-061 what is wrong now comes first, with how long and how bad', text.index('Not on power') < text.index('Earlier') < text.index('stopped unexpectedly') and '40 min so far' in text and 'lowest charge 61%' in text and '3 times in a row' in text, text)
     check('BL-061 an unknown kind is shown as text', '<b>new kind</b>' in text)
     check('BL-064 a version that did not start is explained', 'A new version did not start' in text and 'went back to the version before' in text)
-    page.click('#incidents [data-id="2"] button'); page.wait_for_selector('#count-incidents:has-text("1")')
+    page.click('#incidents [data-id="2"] button'); page.wait_for_selector('#count-incidents:has-text("1")', state='attached')
     check('BL-061 Seen is sent to the server and the number goes down', phone['seen'] == [[2]] and 'New' not in page.inner_text('#incidents [data-id="2"]'))
     phone['down'] = True; page.clock.run_for(61000); page.wait_for_selector('#incidents:has-text("does not answer now")')
     check('BL-061 a server that does not answer is an incident now', page.inner_text('#count-incidents') == '2' and 'Not on power' in page.inner_text('#incidents'))
     phone['down'] = False
-    page.click('a[data-tab=database]'); page.wait_for_selector('#database .table-card'); n = len(phone['requests'])
+    tab(page, 'database'); page.wait_for_selector('#database .table-card'); n = len(phone['requests'])
     cards = page.eval_on_selector_all('#database [data-db=app] .layer', 'ls => ls.map(l => [...l.querySelectorAll(".table-card")].map(c => c.dataset.table))')
     check('BL-062 every table is a block, below the tables it links to', cards == [['app.starts', 'app.users'], ['app.sessions', 'app.environments'], ['app.items']], cards)
     check('BL-062 links are lines between the blocks', page.locator('#database [data-db=app] .link-line').count() == 3)
@@ -777,7 +801,7 @@ def run_infrastructure(b):
     ctx, page, errors = open_page(b, token='good', csp=True)
     ctx.route('**/idp-tracker/', lambda r: r.fulfill(status=pages['status'], content_type='text/html', body='<script src="app.js?v=1.6.0"></script>'))
     state = lambda: page.eval_on_selector_all('#infrastructure .infra-card', 'cs => Object.fromEntries(cs.map(c => [c.dataset.part, c.classList[1]]))')
-    page.click('a[data-tab=infrastructure]'); page.wait_for_selector('#infrastructure .status-line:has-text("Checked")')
+    tab(page, 'infrastructure'); page.wait_for_selector('#infrastructure .status-line:has-text("Checked")')
     s = state()
     check('BL-066 every part is drawn with its state', len(s) == 10 and all(v == 'ok' for k, v in s.items() if k != 'updater') and s['updater'] == 'ok', s)
     text = page.inner_text('#infrastructure')

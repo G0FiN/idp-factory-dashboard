@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.6.0 */
+/* factory-dashboard-v1.7.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.6.0';
+  const VERSION = '1.7.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -217,6 +217,8 @@
     const failed = ((state.raw.master.backlog || {}).inbox_failed) || [];
     const needed = splitOpen(Model.waiting(view.questions, Date.now()).map((q) => q.id)).open.length + failed.length;
     $('count-waiting').textContent = needed ? String(needed) : '';
+    $('count-waiting').closest('.home-card').classList.toggle('attention', needed > 0);
+    $('line-waiting').textContent = needed ? `${plural(needed, 'point')} for you` : 'Nothing waits for you';
   }
 
   // ---------- ideas (BL-027): a new inbox file; the next /refine turns it into an item ----------
@@ -257,27 +259,36 @@
   const pages = { server: serverPage, incidents, database, infrastructure };
 
   // ---------- screens ----------
+  const wide = window.matchMedia('(min-width: 900px)');
   function showOnly(id) {
     for (const s of ['token-view', 'settings', ...TABS]) $(s).hidden = s !== id;
-    $('tabs').hidden = !TABS.includes(id);
+    $('home').hidden = !(id === 'home' || (wide.matches && TABS.includes(id)));
+    $('back').hidden = wide.matches || !TABS.includes(id);
     $('refresh').hidden = $('settings-btn').hidden = id === 'token-view';
     for (const [name, p] of Object.entries(pages)) if (name !== id) p.hide();
   }
 
-  // The dashboard starts on Waiting for you, unless the address names a tab (BL-039); then the tab in use
+  // BL-067: the dashboard starts on the cards (Waiting for you first); an address with a section opens it (BL-039).
+  // A wide screen has the cards as a menu at the left, so it opens Waiting for you next to them.
   let lastTab = null;
+  let homeScroll = 0;
   function currentTab() {
     const fromHash = location.hash.slice(1);
     if (TABS.includes(fromHash)) return fromHash;
-    return lastTab || 'waiting';
+    if (fromHash === 'home' || !lastTab) return wide.matches ? 'waiting' : 'home';
+    return lastTab;
   }
 
   function showTab(tab) {
+    const wasHome = !$('home').hidden && !wide.matches;
+    if (wasHome && tab !== 'home') homeScroll = window.scrollY;
     showOnly(tab);
+    if (tab === 'home') { lastTab = null; requestAnimationFrame(() => window.scrollTo(0, homeScroll)); return; }
+    if (wasHome) window.scrollTo(0, 0);
     lastTab = tab;
     if (pages[tab]) pages[tab].show();
     if (tab === 'throughput' && state.raw) renderThroughput(data()); // the chart takes the width it now has
-    for (const a of $('tabs').querySelectorAll('a')) a.setAttribute('aria-current', a.dataset.tab === tab ? 'page' : 'false');
+    for (const a of $('home').querySelectorAll('a')) a.setAttribute('aria-current', a.dataset.tab === tab ? 'page' : 'false');
   }
 
   function showTokenView(message) {
@@ -632,7 +643,12 @@
     $('details').addEventListener('close', () => { detailsId = null; });
     $('details').addEventListener('click', (e) => { if (e.target === $('details')) $('details').close(); });
     localStorage.removeItem(TAB_KEY); // the last tab is no longer remembered (BL-039)
-    window.addEventListener('hashchange', () => { if (state.token) showTab(currentTab()); });
+    // Back: the phone's own Back after a card goes back in history; the button does the same, or opens the cards
+    let fromCards = false;
+    $('home').addEventListener('click', (e) => { if (e.target.closest('a') && !wide.matches) fromCards = true; });
+    $('back').addEventListener('click', () => { if (fromCards) { fromCards = false; history.back(); } else location.hash = 'home'; });
+    wide.addEventListener('change', () => { if (state.token && $('token-view').hidden && $('settings').hidden) showTab(currentTab()); });
+    window.addEventListener('hashchange', () => { if (state.token) { if (!TABS.includes(location.hash.slice(1))) lastTab = null; showTab(currentTab()); } });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && Date.now() - state.lastTry > 15000) refresh();
     });
