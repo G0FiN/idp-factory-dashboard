@@ -428,7 +428,7 @@ def run(b):
     repo = initial_repo()
     bk = copy.deepcopy(MASTER_BACKLOG)
     bk['items'].append(item('BL-009', 'built', 'ready-for-release', '2026-12-12', [('2026-12-12', 'refining'), ('2026-12-14', 'in-progress'), ('2026-12-18', 'built')],
-                           checks=['Open the app on the phone and see the new menu']))
+                           checks=['Open the app on the phone and see the new menu', 'Swipe <b>back</b> (test: tests/e2e.py › BL-069 Escape (or Back) goes one step back)', 'It feels right (by hand only: a real finger)']))
     repo['contents']['m6'] = bk
     repo['branches']['release'] = 'r2'
     repo['compare']['r2'] = [commit('r1', '2026-12-18T09:00:00Z', 'BL-009 Build the menu'), commit('r2', '2026-12-18T10:00:00Z', "Merge branch 'claude/agent-q' into release")]
@@ -444,6 +444,9 @@ def run(b):
     check('the Agents tab shows what waits for /release, and release is not an agent', 'release: waiting for /release' in text and 'BL-009' in text and 'not in release' in text, text[:400])
     tab(page, 'conveyor'); card(page, 'BL-009').click()
     check('a built item shows the checks the release will ask', 'Your checks after /release' in page.inner_text('#details') and 'see the new menu' in page.inner_text('#details'))
+    notes = page.locator('#details .owner-checks .check-test').all_inner_texts()
+    check('BL-074 each check shows the test that covers it, or why only by hand, as text', notes == ['Test: tests/e2e.py › BL-069 Escape (or Back) goes one step back', 'By hand only: a real finger']
+          and 'Swipe <b>back</b>' in page.inner_text('#details .owner-checks') and page.locator('#details .owner-checks b').count() == 0, notes)
     page.click('#details-close')
     check('no script errors with a release branch', not errors, errors)
     ctx.close()

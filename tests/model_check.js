@@ -118,5 +118,14 @@ check('after: a dependency built or in Owner check, not done', M.after(needs, de
   check('BL-071 in total everything answered, never what is still open or was decided by default', n.total.answers === 2 && n.total.ideas === 3 && n.total.all === 8, n.total);
 }
 
+{
+  const a = M.checkTest('On the phone: Settings open (test: tests/e2e.py › BL-069 Escape (or Back) goes one step back)');
+  check('BL-074 a check names its test, even with brackets in the name', a.text === 'On the phone: Settings open' && a.test === 'tests/e2e.py › BL-069 Escape (or Back) goes one step back' && a.byHand === null, a);
+  const b = M.checkTest('The gesture feels right (by hand only: a real finger)');
+  check('BL-074 a check by hand only says why', b.text === 'The gesture feels right' && b.byHand === 'a real finger' && b.test === null, b);
+  const c = M.checkTest('An older check (on the phone)');
+  check('BL-074 an older check stays as it is', c.text === 'An older check (on the phone)' && c.test === null && c.byHand === null, c);
+}
+
 console.log(`${passed}/${total} checks passed`);
 process.exit(passed === total ? 0 : 1);
