@@ -132,6 +132,24 @@ def answer(route):
     if req.method == 'GET' and path.startswith(base + '/contents/docs/backlog/inbox/'):
         name = path.rsplit('/', 1)[1]
         return send(200, {'name': name, 'type': 'file'}) if name in mock['files'] else send(404, {'message': 'Not Found'})
+    # BL-072: /refine as a workflow, started only by a press
+    rf = mock.setdefault('refine', {'runs': [], 'dispatches': 0})
+    if req.method == 'POST' and path == base + '/actions/workflows/refine.yml/dispatches':
+        if verdict == 'read': return send(403, {'message': 'Resource not accessible by personal access token'})
+        rf['dispatches'] += 1; rf['body'] = json.loads(req.post_data)
+        rf['runs'].append({'id': 900 + len(rf['runs']), 'status': 'queued', 'conclusion': None, 'created_at': NOW, 'run_started_at': NOW,
+                           'html_url': f'https://github.com/{REPO}/actions/runs/{900 + len(rf["runs"])}', 'steps': [], 'report': None})
+        return route.fulfill(status=204, body='', headers={'Access-Control-Allow-Origin': '*'})
+    if path == base + '/actions/workflows/refine.yml/runs':
+        return send(200, {'total_count': len(rf['runs']), 'workflow_runs': [{k: v for k, v in r.items() if k not in ('steps', 'report')} for r in rf['runs'][::-1][:1]]})
+    m = re.match(re.escape(base) + r'/actions/runs/(\d+)/jobs$', path)
+    if m:
+        r = next((r for r in rf['runs'] if r['id'] == int(m.group(1))), None)
+        return send(200, {'jobs': [{'id': r['id'] * 10, 'steps': r['steps']}] if r else []})
+    m = re.match(re.escape(base) + r'/check-runs/(\d+)/annotations$', path)
+    if m:
+        r = next((r for r in rf['runs'] if r['id'] * 10 == int(m.group(1))), None)
+        return send(200, [{'title': 'Refine report', 'message': r['report']}] if r and r['report'] else [])
     if path == base + '/contents/server/metrics-key.json':
         return send(200, json.dumps({**KEY, 'key': phone.get('repo_key', KEY['key'])}), 'application/vnd.github.raw+json')
     if path == base + '/contents/docs/backlog/backlog.json':
@@ -500,6 +518,9 @@ def run(b):
     # --- the owner's actions (BL-030): each one is a new file in the inbox on master ---
     run_actions(b)
 
+    # --- BL-072: /refine from the dashboard ---
+    run_refine(b)
+
     # --- PWA: installable, opens offline ---
     mock['repo'] = initial_repo()
     ctx, page, errors = open_page(b, sw=True, token='good')
@@ -712,6 +733,43 @@ def run_actions(b):
     check('no script errors while acting', not errors and not errors2, errors + errors2)
     ctx.close()
     mock['tokens']['readonly'] = 'read'
+
+
+def run_refine(b):
+    mock['repo'] = actions_repo(); mock['refine'] = {'runs': [], 'dispatches': 0}
+    ctx, page, errors = open_page(b, token='readonly')
+    tab(page, 'waiting')
+    page.wait_for_selector('#refine-btn')
+    check('BL-072 Waiting for you has "Run /refine (N waiting)" with what waits in the inbox', page.inner_text('#refine-btn') == 'Run /refine (1 waiting)', page.inner_text('#refine-btn'))
+    check('BL-072 nothing runs unless the owner presses', mock['refine']['dispatches'] == 0 and not any('dispatches' in u for u in mock['requests']))
+    page.click('#refine-btn'); page.wait_for_selector('#refine-error')
+    check('BL-072 a token without Actions says what to change', 'Actions: Read and write' in page.inner_text('#refine-error') and mock['refine']['dispatches'] == 0, page.inner_text('#refine-error'))
+    ctx.close()
+    ctx, page, errors = open_page(b, token='good')
+    tab(page, 'waiting'); page.wait_for_selector('#refine-btn')
+    page.click('#refine-btn')
+    page.wait_for_selector('#refine-bar')
+    rf = mock['refine']
+    check('BL-072 one press starts one run of master', rf['dispatches'] == 1 and rf['body'] == {'ref': 'master'}, rf)
+    check('BL-072 while it runs the button is off and says so', page.is_disabled('#refine-btn') and 'running' in page.inner_text('#refine-btn'), page.inner_text('#refine-btn'))
+    page.locator('#refine-btn').click(force=True); page.wait_for_timeout(100)
+    check('BL-072 a second press while it runs does nothing', rf['dispatches'] == 1)
+    run = rf['runs'][-1]
+    run['status'] = 'in_progress'
+    run['steps'] = [{'name': n, 'status': st, 'conclusion': 'success' if st == 'completed' else None} for n, st in
+                    [('Check out master', 'completed'), ('Install Claude Code', 'completed'), ('Run /refine', 'in_progress'), ('Report', 'queued')]]
+    page.clock.run_for(3 * 60000 + 5000); page.wait_for_function("document.querySelector('#refine-bar').getAttribute('aria-valuenow') === '50'")
+    check('BL-072 the bar moves by the run\'s steps and shows the step and the minutes', 'Running: Run /refine' in page.inner_text('#refine-status') and '3 minutes' in page.inner_text('#refine-status'), page.inner_text('#refine-status'))
+    run['status'] = 'completed'; run['conclusion'] = 'success'; run['report'] = 'Applied 3 answers.\n<b>BL-090</b> planned.'
+    for st in run['steps']: st['status'] = 'completed'
+    page.clock.run_for(6000); page.wait_for_selector('#refine-report')
+    check('BL-072 at the end the short report, as text, never HTML', page.inner_text('#refine-report') == 'Applied 3 answers.\n<b>BL-090</b> planned.' and page.locator('#refine-report b').count() == 0, page.inner_text('#refine-report'))
+    check('BL-072 and a link to the run', page.get_attribute('#refine-link', 'href') == run['html_url'] and page.get_attribute('#refine-bar', 'aria-valuenow') == '100')
+    check('BL-072 after it ended the button works again', not page.is_disabled('#refine-btn') and 'Run /refine' in page.inner_text('#refine-btn'))
+    hosts = {re.match(r'https?://([^/]+)', u).group(1) for u in mock['requests']}
+    check('BL-072 runs are started only through api.github.com', hosts <= {'api.github.com', 'idp-tracker.g0fin.workers.dev'}, hosts)
+    check('BL-072 no script errors', not errors, errors)
+    ctx.close()
 
 
 # BL-056: the dashboard's numbers, tested directly (tests/model_check.js, Node)

@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.8.0 */
+/* factory-dashboard-v1.9.0 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.
@@ -44,6 +44,7 @@
         throw new Error('GitHub request limit reached; trying again later.');
       }
       if (!res.ok) { const err = new Error(`GitHub answered ${res.status}.`); err.status = res.status; throw err; }
+      if (res.status === 204) return null; // a workflow started (BL-072)
       return raw ? res.text() : res.json();
     }
     return { get };
@@ -159,5 +160,33 @@
     return { master, branches };
   }
 
-  root.GitHub = { REPO, BASE, RELEASE, AuthError, AccessError, WriteError, checkToken, readJson, load, sendAction };
+  // BL-072: /refine on GitHub Actions, started only by the owner's press. The token needs Actions: Read and write.
+  const REFINE = `/repos/${REPO}/actions/workflows/refine.yml`;
+  async function startRefine(token) {
+    try {
+      await client(token).get(`${REFINE}/dispatches`, false, 'POST', { ref: BASE });
+    } catch (e) {
+      if (e instanceof WriteError) throw new WriteError('This token cannot start runs. On GitHub give it Actions: Read and write, then press again.');
+      throw e;
+    }
+  }
+  // The newest run, its job with the steps, and its report once it ended
+  async function refineState(token) {
+    const gh = client(token);
+    const runs = await gh.get(`${REFINE}/runs?per_page=1`);
+    const run = runs && runs.workflow_runs && runs.workflow_runs[0];
+    if (!run) return { run: null };
+    const jobs = await gh.get(`/repos/${REPO}/actions/runs/${run.id}/jobs`);
+    const job = jobs && jobs.jobs && jobs.jobs[0];
+    let report = null;
+    if (job && run.status === 'completed') {
+      const notes = await gh.get(`/repos/${REPO}/check-runs/${job.id}/annotations`);
+      const note = (notes || []).find((a) => a.title === 'Refine report');
+      report = note ? note.message : null;
+    }
+    return { run: { id: run.id, status: run.status, conclusion: run.conclusion, created: run.created_at, started: run.run_started_at, url: run.html_url },
+      steps: job ? (job.steps || []).map((x) => ({ name: x.name, status: x.status, conclusion: x.conclusion })) : [], report };
+  }
+
+  root.GitHub = { REPO, BASE, RELEASE, AuthError, AccessError, WriteError, checkToken, readJson, load, sendAction, startRefine, refineState };
 })(window);
