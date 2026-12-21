@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.8.0 */
+/* factory-dashboard-v1.9.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.8.0';
+  const VERSION = '1.9.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -449,7 +449,7 @@
     // BL-071: what still needs the owner comes first; what he sent is apart, folded, at the bottom
     const { sent } = splitOpen(all.map((q) => q.id));
     const open = all.filter((q) => !sent.includes(q.id));
-    root.replaceChildren(numbers(open.length + failed.length),
+    root.replaceChildren(numbers(open.length + failed.length), refineBox(),
       h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, oldest first. Answer here: each answer is saved in the repository at once, and the next /refine applies it to the backlog.'));
     if (failed.length) {
       root.append(h('div', { class: 'failed' }, h('h3', null, 'Could not be applied'),
@@ -489,6 +489,71 @@
         stat('In total', String(n.total.all), note(n.total)),
         stat('Waiting', String(waitingNow), waitingNow ? 'for you now' : 'nothing for you')),
       h('p', { class: 'muted owner-breakdown' }, `Today: ${note(n.today)}`));
+  }
+
+  // BL-072: /refine on GitHub Actions: one press starts one run; the bar follows the run's steps; the report at the end
+  const refine = { info: null, starting: 0, error: null, timer: null, before: null };
+  const RUNNING = ['queued', 'in_progress', 'waiting', 'requested', 'pending'];
+  function refineRunning() {
+    const r = refine.info && refine.info.run;
+    return !!refine.starting || !!(r && RUNNING.includes(r.status));
+  }
+  function refineBox() {
+    const inbox = ((state.raw && state.raw.master && state.raw.master.inbox) || []).length;
+    const box = h('section', { id: 'refine-box', class: 'refine-box' });
+    if (!refine.asked && state.token) { refine.asked = true; setTimeout(loadRefine, 0); } // the first look at Waiting for you
+    const busy = refineRunning();
+    box.append(h('button', { type: 'button', class: 'primary', id: 'refine-btn', disabled: busy ? '' : null, onclick: startRefine },
+      busy ? 'Refine is running\u2026' : `Run /refine (${inbox} waiting)`));
+    const r = refine.info && refine.info.run;
+    if (refine.starting) {
+      box.append(h('p', { class: 'muted', id: 'refine-status' }, 'Starting\u2026'));
+    } else if (r) {
+      const steps = refine.info.steps || [];
+      const done = steps.filter((x) => x.status === 'completed').length;
+      const pct = r.status === 'completed' ? 100 : steps.length ? Math.round(done / steps.length * 100) : 0;
+      const since = Date.parse(r.started || r.created);
+      const mins = Number.isFinite(since) ? Math.max(0, Math.round((Date.now() - since) / 60000)) : 0;
+      const current = steps.find((x) => x.status === 'in_progress');
+      const what = r.status === 'completed'
+        ? (r.conclusion === 'success' ? 'Last /refine finished' : `Last /refine ended: ${r.conclusion || 'unknown'}`)
+        : r.status === 'queued' ? 'Queued on GitHub' : current ? `Running: ${current.name}` : 'Running';
+      const fill = h('span'); fill.style.width = pct + '%'; // a property, not a style attribute: the CSP allows it
+      box.append(h('div', { class: 'refine-bar', id: 'refine-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, fill));
+      box.append(h('p', { class: 'muted', id: 'refine-status' }, `${what} \u00b7 ${plural(mins, 'minute')}`, ' \u00b7 ',
+        h('a', { href: r.url, target: '_blank', rel: 'noopener', id: 'refine-link' }, 'Open the run')));
+      if (r.status === 'completed' && refine.info.report) box.append(h('pre', { class: 'refine-report', id: 'refine-report' }, refine.info.report));
+    }
+    if (refine.error) box.append(h('p', { class: 'form-error', id: 'refine-error' }, refine.error));
+    return box;
+  }
+  function showRefine() { const b = document.getElementById('refine-box'); if (b) b.replaceWith(refineBox()); }
+  async function loadRefine() {
+    if (!state.token) return;
+    try {
+      const info = await GitHub.refineState(state.token);
+      // Starting: wait for a run newer than the one before the press (at most a minute)
+      if (refine.starting && (!info.run || (refine.before && info.run.id === refine.before))) {
+        if (Date.now() - refine.starting > 60000) { refine.starting = 0; refine.error = 'GitHub did not start the run. Press again in a minute.'; }
+      } else { refine.starting = 0; refine.info = info; }
+    } catch (e) {
+      if (!e.offline) refine.error = e.message;
+    }
+    showRefine();
+    clearTimeout(refine.timer);
+    if (refineRunning()) refine.timer = setTimeout(loadRefine, 5000);
+  }
+  async function startRefine() {
+    if (refineRunning() || !state.token) return; // a second press while it runs does nothing
+    refine.before = refine.info && refine.info.run ? refine.info.run.id : null;
+    refine.starting = Date.now(); refine.error = null; showRefine();
+    try {
+      await GitHub.startRefine(state.token);
+    } catch (e) {
+      refine.starting = 0; refine.error = e.offline ? 'No connection to GitHub. Press again when online.' : e.message; showRefine();
+      return;
+    }
+    loadRefine();
   }
 
   // BL-071: "+ Add idea" floats on every page; a tap grows it into a text box
@@ -645,6 +710,8 @@
     }
     if (state.outbox.some((a) => a.state === 'queued' && !a.error)) flush();
     if (state.token) incidents.refresh();
+    // BL-072: the run is asked for only while Waiting for you is open, so a quiet refresh stays one request
+    if (state.token && currentTab() === 'waiting' && !refineRunning()) loadRefine();
   }
 
   async function submitToken(ev) {

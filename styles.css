@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.8.0 */
+/* factory-dashboard-v1.9.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -257,3 +257,9 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .idea-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .idea-head h3 { font-size: 1rem; }
 @media (prefers-reduced-motion: reduce) { .idea-panel, .idea-fab, .idea-fab .icon { transition: none; } }
+/* BL-072: /refine from the dashboard */
+.refine-box { margin: 0 0 12px; background: var(--surface); border-radius: 14px; padding: 10px 14px; }
+.refine-box #refine-status { margin: 8px 0 0; }
+.refine-bar { margin-top: 10px; height: 8px; border-radius: 4px; background: var(--border, rgba(127,127,127,.25)); overflow: hidden; }
+.refine-bar span { display: block; height: 100%; background: var(--accent, #4f8cff); transition: width .3s; }
+.refine-report { margin: 10px 0 0; white-space: pre-wrap; font: inherit; font-size: .9rem; max-height: 50vh; overflow: auto; }
