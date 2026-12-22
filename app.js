@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.19.0 */
+/* factory-dashboard-v1.20.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.19.0';
+  const VERSION = '1.20.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -564,7 +564,7 @@
     const { sent } = splitOpen(all.map((q) => q.id));
     const open = all.filter((q) => !sent.includes(q.id));
     root.replaceChildren(numbers(open.length + failed.length), refineBox(),
-      h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, oldest first. Answer here: each answer is saved in the repository at once, and the next /refine applies it to the backlog.'));
+      h('p', { class: 'muted intro' }, 'Open points in docs/backlog/QUESTIONS.md, by type and by item. Answer here: each answer is saved in the repository at once, and the next /refine applies it to the backlog.'));
     if (failed.length) {
       root.append(h('div', { class: 'failed' }, h('h3', null, 'Could not be applied'),
         h('p', { class: 'muted' }, 'The next agent tells you more and removes these.'),
@@ -584,15 +584,19 @@
     if (open.length) {
       const order = sortOrder();
       const groups = Model.groupWaiting(open, order, view.items);
-      const sel = h('select', { id: 'waiting-sort', 'aria-label': 'Sort' },
-        [['newest-item', 'Newest item first'], ['oldest-item', 'Oldest item first'], ['oldest-question', 'Oldest question first']].map(([v, t]) => {
-          const o = h('option', { value: v }, t); if (v === order) o.selected = true; return o;
-        }));
-      sel.addEventListener('change', () => { localStorage.setItem(SORT_KEY, sel.value); renderWaiting(view); const s2 = $('waiting-sort'); if (s2) s2.focus(); });
-      root.append(h('label', { class: 'sort-row muted' }, 'Sort: ', sel));
+      // BL-083: sorting is a small icon button at the end of the chips; a tap opens a menu of the three orders
+      const ORDERS = [['newest-item', 'Newest item first'], ['oldest-item', 'Oldest item first'], ['oldest-question', 'Oldest question first']];
+      const menu = h('div', { id: 'sort-menu', class: 'sort-menu', role: 'menu', hidden: '' }, ORDERS.map(([v, t]) =>
+        h('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(v === order), 'data-order': v, onclick: () => {
+          localStorage.setItem(SORT_KEY, v); closeSort(); renderWaiting(view); const b2 = $('sort-btn'); if (b2) b2.focus();
+        } }, h('span', { class: 'tick', 'aria-hidden': 'true' }, v === order ? '\u2713' : ''), t)));
+      const icon = svg('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' });
+      for (const d of ['M4 7h16', 'M7 12h10', 'M10 17h4']) icon.append(svg('path', { d }));
+      const btn = h('button', { type: 'button', id: 'sort-btn', class: 'sort-btn', 'aria-label': 'Sort: ' + ORDERS.find(([v]) => v === order)[1], title: 'Sort',
+        'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => { e.stopPropagation(); if (menu.hidden) openSort(); else closeSort(); } }, icon);
       root.append(h('nav', { id: 'group-chips', class: 'group-chips', 'aria-label': 'Groups' }, groups.map((g) =>
         h('button', { type: 'button', class: 'chip', 'data-group': g.kind, onclick: () => { setFolded(g.kind, false); const el = root.querySelector(`.point-group[data-group="${g.kind}"]`); if (el) el.scrollIntoView({ block: 'start' }); } },
-          `${g.title} ${g.points.length}`))));
+          `${g.title} ${g.points.length}`)), h('span', { class: 'sort-wrap' }, btn, menu)));
       // BL-082: groups and the items inside them fold like "Sent, waiting for /refine": the same <details> block, kept on this device
       const fold = (key, el, n = 0) => { el.addEventListener('toggle', () => { if (el.open === isFolded(key, n)) storeFolded(key, !el.open); }); return el; };
       root.append(h('div', { id: 'open-points' }, groups.map((g) => fold(g.kind, h('details', { class: 'point-group sent-box', 'data-group': g.kind, open: isFolded(g.kind, g.points.length) ? null : '' },
@@ -612,6 +616,17 @@
   }
 
   // BL-080: folded groups, kept on this device; the first time Decisions are open and a group over 10 points is folded
+  function openSort() {
+    const m = $('sort-menu'), b = $('sort-btn'); if (!m) return;
+    m.hidden = false; b.setAttribute('aria-expanded', 'true');
+    (m.querySelector('[aria-checked="true"]') || m.querySelector('button')).focus();
+  }
+  function closeSort() {
+    const m = $('sort-menu'), b = $('sort-btn'); if (!m || m.hidden) return;
+    m.hidden = true; b.setAttribute('aria-expanded', 'false');
+  }
+  document.addEventListener('click', (e) => { if (!e.target.closest || !e.target.closest('#sort-menu')) closeSort(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('sort-menu') && !$('sort-menu').hidden) { e.stopPropagation(); closeSort(); $('sort-btn').focus(); } });
   function sortOrder() { const v = localStorage.getItem(SORT_KEY); return Model.SORTS.includes(v) ? v : 'newest-item'; }
   function foldState() { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { return {}; } }
   function isFolded(kind, n) {

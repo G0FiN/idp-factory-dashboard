@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.19.0 */
+/* factory-dashboard-v1.20.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -301,8 +301,15 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .point-group { scroll-margin-top: 70px; }
 @media (prefers-reduced-motion: reduce) { .fold-arrow { transition: none; } }
 /* BL-081: points kept together by their item; a sort switch */
-.sort-row { display: flex; align-items: center; gap: 6px; font-size: .85rem; margin: 0 0 4px; }
-.sort-row select { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+/* BL-083: a small, quiet sort button at the end of the chips, with its menu */
+.sort-wrap { position: relative; margin-left: auto; }
+.sort-btn { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: grid; place-items: center; }
+.sort-btn .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.sort-btn[aria-expanded="true"], .sort-btn:hover { background: var(--raised); color: var(--text); }
+.sort-menu { position: absolute; right: 0; top: 38px; z-index: 30; min-width: 210px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / .3); }
+.sort-menu button { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: inherit; font-size: .9rem; padding: 9px 10px; border-radius: 8px; }
+.sort-menu button:hover, .sort-menu button:focus-visible { background: var(--raised); }
+.sort-menu .tick { width: 14px; color: var(--accent); }
 .item-head { font-size: .85rem; font-weight: 600; margin: 8px 0 2px; }
 .item-head .item-link { text-align: left; }
 /* BL-024: copies of the database on the Server tab */

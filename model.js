@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.19.0 */
+/* factory-dashboard-v1.20.0 */
 // Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
 // The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
 (function (root) {
@@ -228,7 +228,7 @@
   }
 
   // BL-078: open points in groups, in this order; inside a group the oldest first (the order of `waiting`); empty groups left out
-  const GROUPS = [['decision', 'Decisions'], ['question', 'Questions'], ['action', 'Actions'], ['verify', 'Checks']];
+  const GROUPS = [['question', 'Questions'], ['decision', 'Decisions'], ['action', 'Actions'], ['verify', 'Checks']];
   // BL-081: inside a group the points of one item stay together in their own order (by number); the items newest first by the
   // day they were created ('newest-item', the default), oldest first ('oldest-item'), or no items, the oldest point first ('oldest-question')
   const SORTS = ['newest-item', 'oldest-item', 'oldest-question'];
