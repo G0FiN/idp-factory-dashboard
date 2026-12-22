@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.18.0 */
+/* factory-dashboard-v1.19.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.18.0';
+  const VERSION = '1.19.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -593,15 +593,15 @@
       root.append(h('nav', { id: 'group-chips', class: 'group-chips', 'aria-label': 'Groups' }, groups.map((g) =>
         h('button', { type: 'button', class: 'chip', 'data-group': g.kind, onclick: () => { setFolded(g.kind, false); const el = root.querySelector(`.point-group[data-group="${g.kind}"]`); if (el) el.scrollIntoView({ block: 'start' }); } },
           `${g.title} ${g.points.length}`))));
-      root.append(h('div', { id: 'open-points' }, groups.map((g) => {
-        const shut = isFolded(g.kind, g.points.length);
-        return h('section', { class: 'point-group' + (shut ? ' folded' : ''), 'data-group': g.kind },
-          h('h2', { class: 'group' }, h('button', { type: 'button', class: 'group-toggle', 'aria-expanded': String(!shut), onclick: () => setFolded(g.kind, !isFolded(g.kind, g.points.length)) },
-            h('span', { class: 'fold-arrow', 'aria-hidden': 'true' }, '\u25b8'), g.title, ' ', h('span', { class: 'group-count' }, String(g.points.length)))),
-          h('div', { class: 'group-body', hidden: shut ? '' : null }, g.blocks
-            ? g.blocks.map((b) => h('div', { class: 'item-block', 'data-item': b.item }, h('h3', { class: 'item-head' }, itemLink(b.item, view)), h('ol', { class: 'questions' }, b.points.map(row))))
-            : h('ol', { class: 'questions' }, g.points.map(row))));
-      })));
+      // BL-082: groups and the items inside them fold like "Sent, waiting for /refine": the same <details> block, kept on this device
+      const fold = (key, el, n = 0) => { el.addEventListener('toggle', () => { if (el.open === isFolded(key, n)) storeFolded(key, !el.open); }); return el; };
+      root.append(h('div', { id: 'open-points' }, groups.map((g) => fold(g.kind, h('details', { class: 'point-group sent-box', 'data-group': g.kind, open: isFolded(g.kind, g.points.length) ? null : '' },
+        h('summary', { class: 'group' }, g.title, ' ', h('span', { class: 'group-count' }, String(g.points.length))),
+        g.blocks
+          ? g.blocks.map((b) => fold('item:' + b.item, h('details', { class: 'item-block sent-box nested', 'data-item': b.item, open: isFolded('item:' + b.item, 0) ? null : '' },
+            h('summary', { class: 'item-head' }, itemLink(b.item, view), ' ', h('span', { class: 'group-count' }, String(b.points.length))),
+            h('ol', { class: 'questions' }, b.points.map(row)))))
+          : h('ol', { class: 'questions' }, g.points.map(row))), g.points.length))));
     }
     else root.append(emptyNote(sent.length ? 'Nothing else is waiting for you.' : 'Nothing is waiting for you.'));
     if (sent.length) {
@@ -619,14 +619,11 @@
     if (kind in st) return !!st[kind];
     return kind !== 'decision' && n > 10;
   }
+  function storeFolded(key, shut) { const st = foldState(); st[key] = shut; localStorage.setItem(FOLD_KEY, JSON.stringify(st)); }
   function setFolded(kind, shut) {
-    const st = foldState(); st[kind] = shut;
-    localStorage.setItem(FOLD_KEY, JSON.stringify(st));
+    storeFolded(kind, shut);
     const sec = document.querySelector(`#open-points .point-group[data-group="${kind}"]`);
-    if (!sec) return;
-    sec.classList.toggle('folded', shut);
-    sec.querySelector('.group-body').hidden = shut;
-    sec.querySelector('.group-toggle').setAttribute('aria-expanded', String(!shut));
+    if (sec) sec.open = !shut;
   }
 
   // BL-071: the owner's numbers: handled today, in 7 days and in total, and how many wait

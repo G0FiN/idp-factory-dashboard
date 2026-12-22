@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.18.0 */
+/* factory-dashboard-v1.19.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -308,3 +308,10 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 /* BL-024: copies of the database on the Server tab */
 #server-backups .problem { color: var(--critical); font-weight: 600; margin: 0 0 6px; }
 #server-backups tr.missing td { color: var(--muted); }
+/* BL-082: the groups and the items of Waiting for you in the look of "Sent, waiting for /refine" */
+#open-points .point-group > summary { color: var(--text); font-size: 1rem; margin: 0; padding: 4px 0; min-height: 32px; }
+#open-points .point-group .group-count { color: var(--muted); font-weight: 600; margin-left: 4px; }
+.sent-box.nested { background: var(--raised); margin: 10px 0 0 6px; padding: 8px 12px; border-radius: 12px; }
+.sent-box.nested > summary { color: var(--text); font-weight: 600; font-size: .9rem; }
+.sent-box.nested > summary .item-link { font-weight: 600; text-align: left; }
+.sent-box summary::marker { color: var(--muted); }

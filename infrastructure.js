@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.18.0 */
+/* factory-dashboard-v1.19.0 */
 // The tab "Infrastructure" (BL-066): every part of the product, how they are connected, and whether each works, live.
 // What the dashboard sees itself (the pages, GitHub, the Cloudflare Worker) is checked from here; what is on the phone
 // comes from the server's own measurements. Behind a part that does not answer, the state is unknown, never "down".
