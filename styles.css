@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.21.0 */
+/* factory-dashboard-v1.22.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -327,3 +327,12 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .open-item { float: right; width: 30px; height: 30px; margin: -4px -6px 0 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: grid; place-items: center; }
 .open-item .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .open-item:hover, .open-item:focus-visible { background: var(--surface); color: var(--text); }
+/* BL-085: Work and Release at the top of their columns on the Conveyor, the same run panel as Refine, smaller */
+.run-box.compact { margin: 2px 0 10px; padding: 0; background: none; }
+.run-box.compact button.small { width: 100%; padding: 8px 10px; font-size: .9rem; }
+.run-box.compact .muted { font-size: .8rem; margin: 6px 0 0; }
+.run-box.compact .refine-bar { margin-top: 8px; height: 6px; }
+.run-box .run-hint { margin: 6px 0 0; }
+.run-report summary { cursor: pointer; font-size: .85rem; color: var(--muted); margin-top: 6px; }
+.run-report .refine-report { max-height: 40vh; font-size: .8rem; }
+button.primary[disabled] { opacity: .5; cursor: not-allowed; }

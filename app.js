@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.21.0 */
+/* factory-dashboard-v1.22.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.21.0';
+  const VERSION = '1.22.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -500,6 +500,7 @@
     for (const s of Model.STAGES) {
       board.append(h('div', { class: 'column', 'data-stage': s },
         h('h2', { class: 'column-head' }, Model.STAGE_NAMES[s], h('span', { class: 'count' }, String(stages[s].length))),
+        s === 'queue' ? runBox('work', view) : s === 'ready-for-release' ? runBox('release', view) : null, // BL-085
         stages[s].length ? stages[s].map((it) => card(it, view)) : h('p', { class: 'empty small' }, 'Empty')));
     }
     root.append(board);
@@ -653,69 +654,99 @@
       h('p', { class: 'muted owner-breakdown' }, `Today: ${note(n.today)}`));
   }
 
-  // BL-072: /refine on GitHub Actions: one press starts one run; the bar follows the run's steps; the report at the end
-  const refine = { info: null, starting: 0, error: null, timer: null, before: null };
+  // BL-072, BL-085: /refine, /work and /release on GitHub Actions: one press starts one run, one run at a time of the three;
+  // the bar follows the run's steps; the report at the end. Refine sits on Waiting for you, Work and Release on the Conveyor.
+  const RUN_KINDS = ['refine', 'work', 'release'];
+  const runs = Object.fromEntries(RUN_KINDS.map((k) => [k, { info: null, starting: 0, error: null, timer: null, before: null }]));
+  let runsAsked = false;
   const RUNNING = ['queued', 'in_progress', 'waiting', 'requested', 'pending'];
-  function refineRunning() {
-    const r = refine.info && refine.info.run;
-    return !!refine.starting || !!(r && RUNNING.includes(r.status));
+  function running(kind) {
+    const x = runs[kind], r = x.info && x.info.run;
+    return !!x.starting || !!(r && RUNNING.includes(r.status));
   }
-  function refineBox() {
-    const inbox = ((state.raw && state.raw.master && state.raw.master.inbox) || []).length;
-    const box = h('section', { id: 'refine-box', class: 'refine-box' });
-    if (!refine.asked && state.token) { refine.asked = true; setTimeout(loadRefine, 0); } // the first look at Waiting for you
-    const busy = refineRunning();
-    box.append(h('button', { type: 'button', class: 'primary', id: 'refine-btn', disabled: busy ? '' : null, onclick: startRefine },
-      busy ? 'Refine is running\u2026' : `Run /refine (${inbox} waiting)`));
-    const r = refine.info && refine.info.run;
-    if (refine.starting) {
-      box.append(h('p', { class: 'muted', id: 'refine-status' }, 'Starting\u2026'));
+  const anyRunning = () => RUN_KINDS.some(running);
+  const refineRunning = () => running('refine');
+  const NAMES = { refine: '/refine', work: '/work', release: '/release' };
+  function runButton(kind, view) {
+    const stages = view ? Model.byStage(view.items) : null;
+    if (kind === 'refine') {
+      const inbox = ((state.raw && state.raw.master && state.raw.master.inbox) || []).length;
+      return { label: `Refine (${inbox} waiting)`, empty: null };
+    }
+    if (kind === 'work') { const n = stages.queue.length; return { label: 'Work', empty: n ? null : 'Nothing in Queue to build' }; }
+    const n = stages['ready-for-release'].length;
+    return { label: 'Release', empty: n ? null : 'Nothing is Ready for release' };
+  }
+  function runBox(kind, view) {
+    const x = runs[kind];
+    const box = h('section', { id: `${kind}-box`, class: 'refine-box run-box' + (kind === 'refine' ? '' : ' compact'), 'data-run': kind });
+    box._view = view;
+    if (!runsAsked && state.token) { runsAsked = true; setTimeout(() => RUN_KINDS.forEach(loadRun), 0); } // the first look
+    const mine = running(kind), other = !mine && anyRunning(), b = runButton(kind, view);
+    const off = mine || other || !!b.empty;
+    box.append(h('button', { type: 'button', class: kind === 'refine' ? 'primary' : 'primary small', id: `${kind}-btn`, disabled: off ? '' : null,
+      title: b.empty || (other ? 'Another run is going; one at a time' : null), onclick: () => startRun(kind) },
+      mine ? (kind === 'refine' ? 'Refine is running\u2026' : 'Running\u2026') : b.label));
+    if (!mine && (b.empty || other)) box.append(h('p', { class: 'muted small run-hint', id: `${kind}-hint` }, b.empty || 'Another run is going; one at a time.'));
+    const r = x.info && x.info.run;
+    if (x.starting) {
+      box.append(h('p', { class: 'muted', id: `${kind}-status` }, 'Starting\u2026'));
     } else if (r) {
-      const steps = refine.info.steps || [];
-      const done = steps.filter((x) => x.status === 'completed').length;
+      const steps = x.info.steps || [];
+      const done = steps.filter((s) => s.status === 'completed').length;
       const pct = r.status === 'completed' ? 100 : steps.length ? Math.round(done / steps.length * 100) : 0;
       const since = Date.parse(r.started || r.created);
       const mins = Number.isFinite(since) ? Math.max(0, Math.round((Date.now() - since) / 60000)) : 0;
-      const current = steps.find((x) => x.status === 'in_progress');
+      const current = steps.find((s) => s.status === 'in_progress');
       const what = r.status === 'completed'
-        ? (r.conclusion === 'success' ? 'Last /refine finished' : `Last /refine ended: ${r.conclusion || 'unknown'}`)
+        ? (r.conclusion === 'success' ? `Last ${NAMES[kind]} finished` : `Last ${NAMES[kind]} ended: ${r.conclusion || 'unknown'}`)
         : r.status === 'queued' ? 'Queued on GitHub' : current ? `Running: ${current.name}` : 'Running';
       const fill = h('span'); fill.style.width = pct + '%'; // a property, not a style attribute: the CSP allows it
-      box.append(h('div', { class: 'refine-bar', id: 'refine-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, fill));
-      box.append(h('p', { class: 'muted', id: 'refine-status' }, `${what} \u00b7 ${plural(mins, 'minute')}`, ' \u00b7 ',
-        h('a', { href: r.url, target: '_blank', rel: 'noopener', id: 'refine-link' }, 'Open the run')));
-      if (r.status === 'completed' && refine.info.report) box.append(h('pre', { class: 'refine-report', id: 'refine-report' }, refine.info.report));
+      box.append(h('div', { class: 'refine-bar', id: `${kind}-bar`, role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, fill));
+      box.append(h('p', { class: 'muted', id: `${kind}-status` }, `${what} \u00b7 ${plural(mins, 'minute')}`, ' \u00b7 ',
+        h('a', { href: r.url, target: '_blank', rel: 'noopener', id: `${kind}-link` }, 'Open the run')));
+      if (r.status === 'completed' && x.info.report) {
+        const pre = h('pre', { class: 'refine-report', id: `${kind}-report` }, x.info.report);
+        box.append(kind === 'refine' ? pre : h('details', { class: 'run-report' }, h('summary', null, 'Report'), pre));
+      }
     }
-    if (refine.error) box.append(h('p', { class: 'form-error', id: 'refine-error' }, refine.error));
+    if (x.error) box.append(h('p', { class: 'form-error', id: `${kind}-error` }, x.error));
     return box;
   }
-  function showRefine() { const b = document.getElementById('refine-box'); if (b) b.replaceWith(refineBox()); }
-  async function loadRefine() {
-    if (!state.token) return;
-    try {
-      const info = await GitHub.refineState(state.token);
-      // Starting: wait for a run newer than the one before the press (at most a minute)
-      if (refine.starting && (!info.run || (refine.before && info.run.id === refine.before))) {
-        if (Date.now() - refine.starting > 60000) { refine.starting = 0; refine.error = 'GitHub did not start the run. Press again in a minute.'; }
-      } else { refine.starting = 0; refine.info = info; }
-    } catch (e) {
-      if (!e.offline) refine.error = e.message;
-    }
-    showRefine();
-    clearTimeout(refine.timer);
-    if (refineRunning()) refine.timer = setTimeout(loadRefine, 5000);
+  const refineBox = () => runBox('refine', null);
+  function showRuns() { // every box on the page: one run going changes the others too
+    for (const k of RUN_KINDS) { const b = document.getElementById(`${k}-box`); if (b) b.replaceWith(runBox(k, b._view)); }
   }
-  async function startRefine() {
-    if (refineRunning() || !state.token) return; // a second press while it runs does nothing
-    refine.before = refine.info && refine.info.run ? refine.info.run.id : null;
-    refine.starting = Date.now(); refine.error = null; showRefine();
+  async function loadRun(kind) {
+    if (!state.token) return;
+    const x = runs[kind], was = running(kind) && !x.starting;
     try {
-      await GitHub.startRefine(state.token);
+      const info = await GitHub.runState(state.token, kind);
+      // Starting: wait for a run newer than the one before the press (at most a minute)
+      if (x.starting && (!info.run || (x.before && info.run.id === x.before))) {
+        if (Date.now() - x.starting > 60000) { x.starting = 0; x.error = 'GitHub did not start the run. Press again in a minute.'; }
+      } else { x.starting = 0; x.info = info; }
     } catch (e) {
-      refine.starting = 0; refine.error = e.offline ? 'No connection to GitHub. Press again when online.' : e.message; showRefine();
+      if (!e.offline) x.error = e.message;
+    }
+    showRuns();
+    clearTimeout(x.timer);
+    if (running(kind)) x.timer = setTimeout(() => loadRun(kind), 5000);
+    else if (was && kind !== 'refine') refresh(); // /work or /release ended: the conveyor changed
+  }
+  const loadRefine = () => loadRun('refine');
+  async function startRun(kind) {
+    const x = runs[kind];
+    if (anyRunning() || !state.token) return; // a second press while one runs does nothing
+    x.before = x.info && x.info.run ? x.info.run.id : null;
+    x.starting = Date.now(); x.error = null; showRuns();
+    try {
+      await GitHub.startRun(state.token, kind);
+    } catch (e) {
+      x.starting = 0; x.error = e.offline ? 'No connection to GitHub. Press again when online.' : e.message; showRuns();
       return;
     }
-    loadRefine();
+    loadRun(kind);
   }
 
   // BL-071: "+ Add idea" floats on every page; a tap grows it into a text box
@@ -893,7 +924,8 @@
     if (state.outbox.some((a) => a.state === 'queued' && !a.error)) flush();
     if (state.token) incidents.refresh();
     // BL-072: the run is asked for only while Waiting for you is open, so a quiet refresh stays one request
-    if (state.token && currentTab() === 'waiting' && !refineRunning()) loadRefine();
+    // BL-072, BL-085: on Waiting for you the runs are asked again; the Conveyor asks once when it is first shown, and follows a run it sees going
+    if (state.token && currentTab() === 'waiting' && !anyRunning()) RUN_KINDS.forEach(loadRun);
   }
 
   async function submitToken(ev) {
