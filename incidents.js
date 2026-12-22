@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.18.0 */
+/* factory-dashboard-v1.19.0 */
 // The tab "Incidents" (BL-061): what went wrong on the phone server, written down by the server itself.
 // The tab shows how many have not been seen yet, so this is asked every minute, also while another tab is open.
 (function (root) {

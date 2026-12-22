@@ -595,7 +595,7 @@ def run_actions(b):
     check('a question has Answer', buttons(page, 'Q-006').locator('button', has_text='Answer').count() == 1)
     check('an action has Done and Answer', buttons(page, 'Q-012').locator('button', has_text='Done').count() == 1)
     check('a question about no item says General and opens nothing', page.locator('#waiting .questions li', has_text='Q-012').locator('.item-link').count() == 0 and 'General' in page.locator('#waiting .questions li', has_text='Q-012').inner_text())
-    groups = page.eval_on_selector_all('#open-points .point-group', "gs => gs.map(g => [g.querySelector('h2').textContent.replace('\u25b8', '').trim(), [...g.querySelectorAll('[data-q-row]')].map(r => r.dataset.qRow)])")
+    groups = page.eval_on_selector_all('#open-points .point-group', "gs => gs.map(g => [g.querySelector(':scope > summary').textContent.trim(), [...g.querySelectorAll('[data-q-row]')].map(r => r.dataset.qRow)])")
     check('BL-078 open points are grouped: Decisions, Questions, Actions, Checks, each with its count, oldest first',
           groups == [['Decisions 1', ['Q-013']], ['Questions 2', ['Q-006', 'Q-014']], ['Actions 1', ['Q-012']], ['Checks 2', ['Q-002', 'Q-010']]], groups)
     ids = [i for _, g in groups for i in g]
@@ -603,16 +603,29 @@ def run_actions(b):
     # BL-080: a group folds and unfolds by its header, kept on this device; chips jump to a group
     chips = page.eval_on_selector_all('#group-chips .chip', 'cs => cs.map(c => c.textContent)')
     check('BL-080 a row of chips names each group with its count', chips == ['Decisions 1', 'Questions 2', 'Actions 1', 'Checks 2'], chips)
-    page.click('.point-group[data-group=verify] .group-toggle')
-    check('BL-080 a tap on a header folds its group; the count stays', not page.is_visible('.point-group[data-group=verify] ol') and page.inner_text('.point-group[data-group=verify] .group-count') == '2'
-          and page.get_attribute('.point-group[data-group=verify] .group-toggle', 'aria-expanded') == 'false')
+    G = '.point-group[data-group=verify] > summary'
+    page.click(G); page.wait_for_timeout(50)
+    check('BL-080 a tap on a header folds its group; the count stays', not page.is_visible('.point-group[data-group=verify] ol') and page.inner_text(G + ' .group-count') == '2'
+          and page.get_attribute('.point-group[data-group=verify]', 'open') is None)
     page.reload(); page.wait_for_selector('#open-points')
     check('BL-080 a folded group stays folded after a reload', not page.is_visible('.point-group[data-group=verify] ol') and page.is_visible('.point-group[data-group=question] ol'))
     page.evaluate('window.scrollTo(0, 0)'); page.click('#group-chips .chip[data-group=verify]'); page.wait_for_timeout(100)
     top, y, hgt = page.evaluate("[document.querySelector('.point-group[data-group=verify]').getBoundingClientRect().top, window.scrollY, innerHeight]")
     check('BL-080 a chip unfolds its group and scrolls to it', page.is_visible('.point-group[data-group=verify] ol') and y > 0 and 0 <= top < hgt / 2, (top, y, hgt))
-    page.click('.point-group[data-group=verify] .group-toggle'); page.click('.point-group[data-group=verify] .group-toggle')
+    page.click(G); page.wait_for_timeout(50); page.click(G); page.wait_for_timeout(50)
     check('BL-080 a second tap unfolds it again', page.is_visible('.point-group[data-group=verify] ol'))
+    # BL-082: groups and items are the same folding block as "Sent, waiting for /refine"
+    looks = page.eval_on_selector_all('#open-points details, #sent-points', "ds => ds.map(d => [d.tagName, d.classList.contains('sent-box'), getComputedStyle(d).borderRadius])")
+    check('BL-082 every group and every item is a folding block in the look of "Sent, waiting for /refine"', len(looks) >= 6 and all(t == 'DETAILS' and box for t, box, _ in looks), looks)
+    I = '.point-group[data-group=question] .item-block[data-item=BL-006]'
+    check('BL-082 an item inside a group is open the first time, with its count', page.get_attribute(I, 'open') == '' and page.inner_text(I + ' > summary .group-count') == '2')
+    page.click(I + ' > summary', position={'x': 3, 'y': 6}); page.wait_for_timeout(50)
+    check('BL-082 a tap on an item\'s header folds it', page.get_attribute(I, 'open') is None and not page.is_visible(I + ' ol'))
+    page.reload(); page.wait_for_selector('#open-points')
+    check('BL-082 a folded item stays folded after a reload, the rest open', page.get_attribute(I, 'open') is None and page.get_attribute('.point-group[data-group=question]', 'open') == '' and page.is_visible('.point-group[data-group=verify] .item-block ol'))
+    page.click(I + ' > summary .item-link'); page.wait_for_selector('#details[open]')
+    check('BL-082 the item\'s name in its header opens its details, without folding it', 'BL-006' in page.inner_text('#details') and page.get_attribute(I, 'open') is None)
+    page.keyboard.press('Escape'); page.click(I + ' > summary', position={'x': 3, 'y': 6}); page.wait_for_timeout(50)
     page.click('#sent-points summary')
     check('BL-071 points already sent are apart, folded, under "Sent, waiting for /refine"', 'Sent, waiting for /refine (1)' in page.inner_text('#sent-points summary') and page.locator('#open-points [data-q-row="Q-011"]').count() == 0)
     check('an action already in the inbox shows as being applied, without buttons', 'Sent; the next /refine applies it' in buttons(page, 'Q-011').inner_text() and buttons(page, 'Q-011').locator('button').count() == 0)
