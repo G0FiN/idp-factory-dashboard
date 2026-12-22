@@ -127,5 +127,16 @@ check('after: a dependency built or in Owner check, not done', M.after(needs, de
   check('BL-074 an older check stays as it is', c.text === 'An older check (on the phone)' && c.test === null && c.byHand === null, c);
 }
 
+{
+  const a = M.attention({ waiting: 3, stuck: 2, blocked: 1, unseen: 0, open: 1, away: false, down: ['Tunnel', 'Worker'], warnings: [] });
+  check('BL-076 each section that needs the owner has its number and why', a.waiting.n === 3 && a.waiting.why === '3 points for you' && a.stuck.n === 2 && a.conveyor.n === 1 && a.conveyor.why === '1 item blocked'
+    && a.server.n === 1 && a.server.why === '1 problem now' && a.infrastructure.n === 2 && a.infrastructure.why === 'Down: Tunnel, Worker', a);
+  check('BL-076 a calm section has no mark and no reason', a.incidents.n === 0 && a.incidents.why === '', a.incidents);
+  const b = M.attention({ away: true });
+  check('BL-076 a server that does not answer needs the owner', b.server.n === 1 && b.server.why === 'The server does not answer' && b.waiting.n === 0, b);
+  const c = M.attention({ open: 0, warnings: ['The phone is hot'] });
+  check('BL-076 a warning of the server is its reason', c.server.n === 1 && c.server.why === 'The phone is hot', c);
+}
+
 console.log(`${passed}/${total} checks passed`);
 process.exit(passed === total ? 0 : 1);

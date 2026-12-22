@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.11.0 */
+/* factory-dashboard-v1.12.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.11.0';
+  const VERSION = '1.12.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -219,13 +219,31 @@
     countWaiting(view);
   }
 
+  // BL-076: a card shows a red mark with the number and one line of why while its section needs the owner
+  const signals = {};
+  const lines = {}; // each card's own line, shown again when its section is calm
+  function signal(part) {
+    Object.assign(signals, part);
+    const marks = Model.attention(signals);
+    for (const [tab, a] of Object.entries(marks)) {
+      const mark = document.getElementById('mark-' + tab), line = document.getElementById('line-' + tab);
+      if (!mark || !line) continue;
+      if (!(tab in lines)) lines[tab] = line.textContent;
+      mark.hidden = !a.n; mark.textContent = a.n ? String(a.n) : '';
+      mark.setAttribute('aria-label', a.why);
+      mark.closest('.home-card').classList.toggle('needs-you', a.n > 0);
+      if (a.n) line.textContent = a.why; else if (tab !== 'waiting') line.textContent = lines[tab];
+    }
+  }
+
   // The tab counts what still needs the owner: answered points no longer count (BL-042)
   function countWaiting(view) {
     const failed = ((state.raw.master.backlog || {}).inbox_failed) || [];
     const needed = splitOpen(Model.waiting(view.questions, Date.now()).map((q) => q.id)).open.length + failed.length;
     $('count-waiting').textContent = needed ? String(needed) : '';
     $('count-waiting').closest('.home-card').classList.toggle('attention', needed > 0);
-    $('line-waiting').textContent = needed ? `${plural(needed, 'point')} for you` : 'Nothing waits for you';
+    signal({ waiting: needed });
+    if (!needed) $('line-waiting').textContent = 'Nothing waits for you';
     const nb = document.getElementById('owner-numbers'); // BL-071: the numbers follow what was sent
     if (nb) nb.replaceWith(numbers(needed));
     return needed;
@@ -262,10 +280,10 @@
   }
 
   const api = ServerPage.connect(GitHub, () => state.token);
-  const serverPage = ServerPage.create({ h, svg, $, ago, badge, stat, api });
-  const incidents = Incidents.create({ h, $, badge, plural, api });
+  const serverPage = ServerPage.create({ h, svg, $, ago, badge, stat, api, notify: signal });
+  const incidents = Incidents.create({ h, $, badge, plural, api, notify: signal });
   const database = Database.create({ h, svg, $, api });
-  const infrastructure = Infrastructure.create({ h, svg, $, badge, api, github: () => ({ savedAt: state.savedAt, error: state.error }) });
+  const infrastructure = Infrastructure.create({ h, svg, $, badge, api, notify: signal, github: () => ({ savedAt: state.savedAt, error: state.error }) });
   const pages = { server: serverPage, incidents, database, infrastructure };
 
   // ---------- screens ----------
@@ -437,6 +455,7 @@
     const root = $('stuck');
     const stuck = view.items.filter((it) => it.stuck);
     $('count-stuck').textContent = stuck.length ? String(stuck.length) : '';
+    signal({ stuck: stuck.length, blocked: stuck.filter((it) => it.blocked).length });
     root.replaceChildren(h('p', { class: 'muted intro' }, `Blocked items, and items in Build without a commit for ${Model.STUCK_DAYS} days.`));
     if (!stuck.length) { root.append(emptyNote('Nothing is stuck.')); return; }
     for (const it of stuck) {
