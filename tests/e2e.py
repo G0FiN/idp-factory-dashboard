@@ -310,7 +310,7 @@ def run(b):
     # --- waiting ---
     tab(page, 'waiting')
     text = page.inner_text('#waiting')
-    check('open points are listed oldest first', 'Q-002' in text and 'Q-009' in text and text.index('Q-002') < text.index('Q-009'), text)
+    check('open points are listed by type (BL-078): the question before the check', 'Q-002' in text and 'Q-009' in text and text.index('Q-009') < text.index('Q-002'), text)
     check('a question answered on a branch is no longer waiting', 'Q-006' not in text and 'Q-001' not in text)
     check('the age of a question is shown', 'asked 4 days ago' in text and 'asked today' in text)
     check('the tab shows how many are waiting', page.inner_text('#count-waiting') == '2')
@@ -589,6 +589,11 @@ def run_actions(b):
     check('a question has Answer', buttons(page, 'Q-006').locator('button', has_text='Answer').count() == 1)
     check('an action has Done and Answer', buttons(page, 'Q-012').locator('button', has_text='Done').count() == 1)
     check('a question about no item says General and opens nothing', page.locator('#waiting .questions li', has_text='Q-012').locator('.item-link').count() == 0 and 'General' in page.locator('#waiting .questions li', has_text='Q-012').inner_text())
+    groups = page.eval_on_selector_all('#open-points .point-group', "gs => gs.map(g => [g.querySelector('h2').textContent, [...g.querySelectorAll('[data-q-row]')].map(r => r.dataset.qRow)])")
+    check('BL-078 open points are grouped: Decisions, Questions, Actions, Checks, each with its count, oldest first',
+          groups == [['Decisions 1', ['Q-013']], ['Questions 2', ['Q-006', 'Q-014']], ['Actions 1', ['Q-012']], ['Checks 2', ['Q-002', 'Q-010']]], groups)
+    ids = [i for _, g in groups for i in g]
+    check('BL-078 a point is in one group only, and a sent one in none', len(ids) == len(set(ids)) and 'Q-011' not in ids, ids)
     page.click('#sent-points summary')
     check('BL-071 points already sent are apart, folded, under "Sent, waiting for /refine"', 'Sent, waiting for /refine (1)' in page.inner_text('#sent-points summary') and page.locator('#open-points [data-q-row="Q-011"]').count() == 0)
     check('an action already in the inbox shows as being applied, without buttons', 'Sent; the next /refine applies it' in buttons(page, 'Q-011').inner_text() and buttons(page, 'Q-011').locator('button').count() == 0)

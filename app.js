@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.13.0 */
+/* factory-dashboard-v1.14.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.13.0';
+  const VERSION = '1.14.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -576,7 +576,10 @@
         h('p', null, checkText(q.title)),
         controls(q));
     };
-    if (open.length) root.append(h('ol', { class: 'questions', id: 'open-points' }, open.map(row)));
+    // BL-078: the open points in groups by type, each with its count
+    if (open.length) root.append(h('div', { id: 'open-points' }, Model.groupWaiting(open).map((g) => h('section', { class: 'point-group', 'data-group': g.kind },
+      h('h2', { class: 'group' }, g.title, ' ', h('span', { class: 'group-count' }, String(g.points.length))),
+      h('ol', { class: 'questions' }, g.points.map(row))))));
     else root.append(emptyNote(sent.length ? 'Nothing else is waiting for you.' : 'Nothing is waiting for you.'));
     if (sent.length) {
       root.append(h('details', { class: 'sent-box', id: 'sent-points' },

@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.13.0 */
+/* factory-dashboard-v1.14.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -291,3 +291,5 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .refine-report { margin: 10px 0 0; white-space: pre-wrap; font: inherit; font-size: .9rem; max-height: 50vh; overflow: auto; }
 .check-test { display: block; margin-top: 2px; font-size: .8rem; color: var(--muted); }
 .home-card .count { display: none; } /* BL-076: the red mark carries the number */
+.group-count { display: inline-block; min-width: 1.6em; margin-left: 4px; padding: 0 7px; border-radius: 999px; background: var(--raised); color: var(--muted); font-size: .8rem; text-align: center; } /* BL-078 */
+.point-group + .point-group { margin-top: 6px; }
