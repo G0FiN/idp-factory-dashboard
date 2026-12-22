@@ -1,13 +1,14 @@
-/* factory-dashboard-v1.15.0 */
+/* factory-dashboard-v1.16.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.15.0';
+  const VERSION = '1.16.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
   const OUTBOX_KEY = 'idp_factory_dashboard_outbox_v1';
+  const FOLD_KEY = 'idp_factory_dashboard_folded_v1'; // BL-080: which groups of Waiting for you are folded, on this device
   const SENT_KEEP_MS = 24 * 3600 * 1000;
   const REFRESH_MS = 60000;
   const TABS = ['conveyor', 'agents', 'stuck', 'waiting', 'throughput', 'server', 'incidents', 'database', 'infrastructure'];
@@ -578,16 +579,43 @@
         h('p', null, checkText(q.title)),
         controls(q));
     };
-    // BL-078: the open points in groups by type, each with its count
-    if (open.length) root.append(h('div', { id: 'open-points' }, Model.groupWaiting(open).map((g) => h('section', { class: 'point-group', 'data-group': g.kind },
-      h('h2', { class: 'group' }, g.title, ' ', h('span', { class: 'group-count' }, String(g.points.length))),
-      h('ol', { class: 'questions' }, g.points.map(row))))));
+    // BL-078: the open points in groups by type, each with its count; BL-080: each folds and unfolds, a row of chips jumps to one
+    if (open.length) {
+      const groups = Model.groupWaiting(open);
+      root.append(h('nav', { id: 'group-chips', class: 'group-chips', 'aria-label': 'Groups' }, groups.map((g) =>
+        h('button', { type: 'button', class: 'chip', 'data-group': g.kind, onclick: () => { setFolded(g.kind, false); const el = root.querySelector(`.point-group[data-group="${g.kind}"]`); if (el) el.scrollIntoView({ block: 'start' }); } },
+          `${g.title} ${g.points.length}`))));
+      root.append(h('div', { id: 'open-points' }, groups.map((g) => {
+        const shut = isFolded(g.kind, g.points.length);
+        return h('section', { class: 'point-group' + (shut ? ' folded' : ''), 'data-group': g.kind },
+          h('h2', { class: 'group' }, h('button', { type: 'button', class: 'group-toggle', 'aria-expanded': String(!shut), onclick: () => setFolded(g.kind, !isFolded(g.kind, g.points.length)) },
+            h('span', { class: 'fold-arrow', 'aria-hidden': 'true' }, '\u25b8'), g.title, ' ', h('span', { class: 'group-count' }, String(g.points.length)))),
+          h('ol', { class: 'questions', hidden: shut ? '' : null }, g.points.map(row)));
+      })));
+    }
     else root.append(emptyNote(sent.length ? 'Nothing else is waiting for you.' : 'Nothing is waiting for you.'));
     if (sent.length) {
       root.append(h('details', { class: 'sent-box', id: 'sent-points' },
         h('summary', null, `Sent, waiting for /refine (${sent.length})`),
         h('ol', { class: 'questions' }, all.filter((q) => sent.includes(q.id)).map(row))));
     }
+  }
+
+  // BL-080: folded groups, kept on this device; the first time Decisions are open and a group over 10 points is folded
+  function foldState() { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function isFolded(kind, n) {
+    const st = foldState();
+    if (kind in st) return !!st[kind];
+    return kind !== 'decision' && n > 10;
+  }
+  function setFolded(kind, shut) {
+    const st = foldState(); st[kind] = shut;
+    localStorage.setItem(FOLD_KEY, JSON.stringify(st));
+    const sec = document.querySelector(`#open-points .point-group[data-group="${kind}"]`);
+    if (!sec) return;
+    sec.classList.toggle('folded', shut);
+    sec.querySelector('ol').hidden = shut;
+    sec.querySelector('.group-toggle').setAttribute('aria-expanded', String(!shut));
   }
 
   // BL-071: the owner's numbers: handled today, in 7 days and in total, and how many wait
