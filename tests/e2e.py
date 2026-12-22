@@ -546,6 +546,7 @@ def run(b):
 
     # --- BL-072: /refine from the dashboard ---
     run_refine(b)
+    run_folding(b)
 
     # --- PWA: installable, opens offline ---
     mock['repo'] = initial_repo()
@@ -590,11 +591,24 @@ def run_actions(b):
     check('a question has Answer', buttons(page, 'Q-006').locator('button', has_text='Answer').count() == 1)
     check('an action has Done and Answer', buttons(page, 'Q-012').locator('button', has_text='Done').count() == 1)
     check('a question about no item says General and opens nothing', page.locator('#waiting .questions li', has_text='Q-012').locator('.item-link').count() == 0 and 'General' in page.locator('#waiting .questions li', has_text='Q-012').inner_text())
-    groups = page.eval_on_selector_all('#open-points .point-group', "gs => gs.map(g => [g.querySelector('h2').textContent, [...g.querySelectorAll('[data-q-row]')].map(r => r.dataset.qRow)])")
+    groups = page.eval_on_selector_all('#open-points .point-group', "gs => gs.map(g => [g.querySelector('h2').textContent.replace('\u25b8', '').trim(), [...g.querySelectorAll('[data-q-row]')].map(r => r.dataset.qRow)])")
     check('BL-078 open points are grouped: Decisions, Questions, Actions, Checks, each with its count, oldest first',
           groups == [['Decisions 1', ['Q-013']], ['Questions 2', ['Q-006', 'Q-014']], ['Actions 1', ['Q-012']], ['Checks 2', ['Q-002', 'Q-010']]], groups)
     ids = [i for _, g in groups for i in g]
     check('BL-078 a point is in one group only, and a sent one in none', len(ids) == len(set(ids)) and 'Q-011' not in ids, ids)
+    # BL-080: a group folds and unfolds by its header, kept on this device; chips jump to a group
+    chips = page.eval_on_selector_all('#group-chips .chip', 'cs => cs.map(c => c.textContent)')
+    check('BL-080 a row of chips names each group with its count', chips == ['Decisions 1', 'Questions 2', 'Actions 1', 'Checks 2'], chips)
+    page.click('.point-group[data-group=verify] .group-toggle')
+    check('BL-080 a tap on a header folds its group; the count stays', not page.is_visible('.point-group[data-group=verify] ol') and page.inner_text('.point-group[data-group=verify] .group-count') == '2'
+          and page.get_attribute('.point-group[data-group=verify] .group-toggle', 'aria-expanded') == 'false')
+    page.reload(); page.wait_for_selector('#open-points')
+    check('BL-080 a folded group stays folded after a reload', not page.is_visible('.point-group[data-group=verify] ol') and page.is_visible('.point-group[data-group=question] ol'))
+    page.evaluate('window.scrollTo(0, 0)'); page.click('#group-chips .chip[data-group=verify]'); page.wait_for_timeout(100)
+    top, y, hgt = page.evaluate("[document.querySelector('.point-group[data-group=verify]').getBoundingClientRect().top, window.scrollY, innerHeight]")
+    check('BL-080 a chip unfolds its group and scrolls to it', page.is_visible('.point-group[data-group=verify] ol') and y > 0 and 0 <= top < hgt / 2, (top, y, hgt))
+    page.click('.point-group[data-group=verify] .group-toggle'); page.click('.point-group[data-group=verify] .group-toggle')
+    check('BL-080 a second tap unfolds it again', page.is_visible('.point-group[data-group=verify] ol'))
     page.click('#sent-points summary')
     check('BL-071 points already sent are apart, folded, under "Sent, waiting for /refine"', 'Sent, waiting for /refine (1)' in page.inner_text('#sent-points summary') and page.locator('#open-points [data-q-row="Q-011"]').count() == 0)
     check('an action already in the inbox shows as being applied, without buttons', 'Sent; the next /refine applies it' in buttons(page, 'Q-011').inner_text() and buttons(page, 'Q-011').locator('button').count() == 0)
@@ -810,6 +824,20 @@ def run_actions(b):
     check('no script errors while acting', not errors and not errors2, errors + errors2)
     ctx.close()
     mock['tokens']['readonly'] = 'read'
+
+
+def run_folding(b):  # BL-080: the first time, a group over 10 points starts folded; Decisions start open
+    repo = actions_repo(); bk = repo['contents']['m7']
+    bk['questions'] += [q(f'Q-{500 + k}', 'BL-002', 'verify', 'open', '2026-12-17', f'Extra check {k}') for k in range(11)]
+    bk['questions'] += [q(f'Q-{600 + k}', 'BL-006', 'decision', 'open', '2026-12-17', f'Extra decision {k}') for k in range(11)]
+    mock['repo'] = repo
+    ctx, page, errors = open_page(b, token='good')
+    tab(page, 'waiting'); page.wait_for_selector('#open-points')
+    check('BL-080 the first time a group over 10 points is folded, Decisions stay open, smaller groups open',
+          not page.is_visible('.point-group[data-group=verify] ol') and page.is_visible('.point-group[data-group=decision] ol') and page.is_visible('.point-group[data-group=question] ol')
+          and page.inner_text('.point-group[data-group=verify] .group-count') == '13')
+    check('BL-080 no script errors', not errors, errors)
+    ctx.close()
 
 
 def run_refine(b):

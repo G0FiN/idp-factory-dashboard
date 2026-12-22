@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.15.0 */
+/* factory-dashboard-v1.16.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -293,3 +293,10 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .home-card .count { display: none; } /* BL-076: the red mark carries the number */
 .group-count { display: inline-block; min-width: 1.6em; margin-left: 4px; padding: 0 7px; border-radius: 999px; background: var(--raised); color: var(--muted); font-size: .8rem; text-align: center; } /* BL-078 */
 .point-group + .point-group { margin-top: 6px; }
+/* BL-080: groups of Waiting for you fold and unfold; chips jump to a group */
+.group-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.group-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 4px 2px; border: 0; background: none; font: inherit; font-weight: 700; color: var(--text); min-height: 40px; }
+.fold-arrow { display: inline-block; transition: transform .15s; color: var(--muted); }
+.group-toggle[aria-expanded="true"] .fold-arrow { transform: rotate(90deg); }
+.point-group { scroll-margin-top: 70px; }
+@media (prefers-reduced-motion: reduce) { .fold-arrow { transition: none; } }
