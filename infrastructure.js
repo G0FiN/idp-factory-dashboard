@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.11.0 */
+/* factory-dashboard-v1.12.0 */
 // The tab "Infrastructure" (BL-066): every part of the product, how they are connected, and whether each works, live.
 // What the dashboard sees itself (the pages, GitHub, the Cloudflare Worker) is checked from here; what is on the phone
 // comes from the server's own measurements. Behind a part that does not answer, the state is unknown, never "down".
@@ -60,7 +60,7 @@
     return [v.bat_plugged === 0 || v.bat_temp >= 43 ? 'warn' : 'ok', bits.join(', ')];
   }
 
-  function create({ h, svg, $, badge, api, github }) {
+  function create({ h, svg, $, badge, api, github, notify }) {
     const page = $('infrastructure');
     let m = null, fail = null, app = null, self = { version: root.DASHBOARD_VERSION }, timer = 0, shown = false, busy = false, at = 0;
 
@@ -89,6 +89,7 @@
     function render() {
       const now = Date.now(), s = states({ m, fail, gh: github(), app, self, online: navigator.onLine !== false, now }), ph = phoneState(m, s);
       const layer = (n) => h('div', { class: 'layer' }, PARTS.filter((x) => x[3] === n).map(([id, name, what]) => card(id, name, what, s[id])));
+      if (notify) notify({ down: PARTS.filter(([id]) => s[id][0] === 'down').map(([, n]) => n) }); // BL-076: the card names what is down
       const counts = Object.values(s).reduce((c, [st]) => ({ ...c, [st]: (c[st] || 0) + 1 }), {});
       page.replaceChildren(
         h('p', { class: 'status-line' }, `${counts.ok || 0} of ${PARTS.length} parts work` + (counts.down ? `, ${counts.down} down` : '') + (counts.warn ? `, ${counts.warn} to look at` : '') + (counts.unknown ? `, ${counts.unknown} unknown` : '') +

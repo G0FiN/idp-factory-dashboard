@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.11.0 */
+/* factory-dashboard-v1.12.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -7,6 +7,7 @@
   --grid: #2b3348; --axis: #474f66;
   --s1: #338ced; --s2: #e76624;              /* chart series, validated on --surface */
   --critical: #eb6263; --critical-soft: #3a1f26; --warning: #fbb315; --warning-soft: #3a3020;
+  --c-waiting: #fbb315; --c-conveyor: #5aa9ff; --c-agents: #b18cff; --c-stuck: #ff7a7a; --c-throughput: #3ccf91; --c-server: #2fc6d6; --c-incidents: #ff8f4d; --c-database: #e486d8; --c-infrastructure: #9fb0c9;  /* BL-076: one colour per section, >= 6:1 on --surface */
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -16,6 +17,7 @@
     --grid: #e7e7e7; --axis: #c2c2c2;
     --s1: #257de0; --s2: #f47230;
     --critical: #c62f30; --critical-soft: #fde8e8; --warning: #8a5a00; --warning-soft: #fdf1d6;
+    --c-waiting: #8a5a00; --c-conveyor: #1f6fd1; --c-agents: #7448d6; --c-stuck: #c62f30; --c-throughput: #11804f; --c-server: #0b7f8c; --c-incidents: #b44c0b; --c-database: #a2348f; --c-infrastructure: #4c5b73;
   }
 }
 
@@ -42,8 +44,21 @@ code { font-size: .9em; }
 
 /* BL-067: cards on the start page; a menu at the left on a wide screen */
 .home { display: grid; gap: 10px; padding: 4px 0 12px; }
-.home-card { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.home-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--c, var(--border)); color: var(--text); text-decoration: none; }
 .home-card b { font-size: 1rem; }
+.home-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.home-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); }
+.mark { flex: none; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; background: var(--critical); color: #fff; font-size: .8rem; font-weight: 700; display: grid; place-items: center; }
+.home-card.needs-you .home-line { color: var(--critical); }
+.sec-waiting { --c: var(--c-waiting); }
+.sec-conveyor { --c: var(--c-conveyor); }
+.sec-agents { --c: var(--c-agents); }
+.sec-stuck { --c: var(--c-stuck); }
+.sec-throughput { --c: var(--c-throughput); }
+.sec-server { --c: var(--c-server); }
+.sec-incidents { --c: var(--c-incidents); }
+.sec-database { --c: var(--c-database); }
+.sec-infrastructure { --c: var(--c-infrastructure); }
 .home-line { color: var(--muted); font-size: .85rem; }
 .home-card.attention { border-color: var(--warning); background: var(--warning-soft); }
 .home-card[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); }
@@ -54,6 +69,8 @@ code { font-size: .9em; }
   main:has(> #home:not([hidden])) > :not(#home) { grid-column: 2; }
   .home-card { padding: 10px 12px; }
   .home-card .home-line { display: none; }
+  .home-card.needs-you .home-line { display: block; font-size: .78rem; }
+  .home-icon { width: 30px; height: 30px; }
 }
 .count { display: inline-block; min-width: 1.4em; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--raised); color: var(--text); font-size: .75rem; text-align: center; }
 .count:empty { display: none; }
@@ -265,3 +282,4 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .refine-bar span { display: block; height: 100%; background: var(--accent, #4f8cff); transition: width .3s; }
 .refine-report { margin: 10px 0 0; white-space: pre-wrap; font: inherit; font-size: .9rem; max-height: 50vh; overflow: auto; }
 .check-test { display: block; margin-top: 2px; font-size: .8rem; color: var(--muted); }
+.home-card .count { display: none; } /* BL-076: the red mark carries the number */

@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=1.11.0">
+  <link rel="stylesheet" href="styles.css?v=1.12.0">
 </head>
 <body>
   <div class="shell">
@@ -50,15 +50,15 @@
 
       <!-- BL-067: the start page is one card per section; on a wide screen it stays as a menu at the left -->
       <nav class="home" id="home" aria-label="Sections" hidden>
-        <a href="#waiting" data-tab="waiting" class="home-card"><b>Waiting for you <span class="count" id="count-waiting"></span></b><span class="home-line" id="line-waiting">Questions, decisions and checks</span></a>
-        <a href="#conveyor" data-tab="conveyor" class="home-card"><b>Conveyor</b><span class="home-line" id="line-conveyor">Every item by its stage</span></a>
-        <a href="#agents" data-tab="agents" class="home-card"><b>Agents</b><span class="home-line" id="line-agents">Who works on what</span></a>
-        <a href="#stuck" data-tab="stuck" class="home-card"><b>Stuck <span class="count" id="count-stuck"></span></b><span class="home-line" id="line-stuck">Items that do not move</span></a>
-        <a href="#throughput" data-tab="throughput" class="home-card"><b>Throughput</b><span class="home-line">How fast items move</span></a>
-        <a href="#server" data-tab="server" class="home-card"><b>Server</b><span class="home-line">The phone server, live</span></a>
-        <a href="#incidents" data-tab="incidents" class="home-card"><b>Incidents <span class="count" id="count-incidents"></span></b><span class="home-line">What went wrong on the server</span></a>
-        <a href="#database" data-tab="database" class="home-card"><b>Database</b><span class="home-line">Tables and their records</span></a>
-        <a href="#infrastructure" data-tab="infrastructure" class="home-card"><b>Infrastructure</b><span class="home-line">Every part and its state</span></a>
+        <a href="#waiting" data-tab="waiting" class="home-card sec-waiting"><span class="home-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></span><span class="home-text"><b>Waiting for you <span class="count" id="count-waiting"></span></b><span class="home-line" id="line-waiting">Questions, decisions and checks</span></span><span class="mark" id="mark-waiting" hidden></span></a>
+        <a href="#conveyor" data-tab="conveyor" class="home-card sec-conveyor"><span class="home-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="5" height="14" rx="1"/><rect x="10" y="5" width="5" height="9" rx="1"/><rect x="17" y="5" width="4" height="11" rx="1"/></svg></span><span class="home-text"><b>Conveyor</b><span class="home-line" id="line-conveyor">Every item by its stage</span></span><span class="mark" id="mark-conveyor" hidden></span></a>
+        <a href="#agents" data-tab="agents" class="home-card sec-agents"><span class="home-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/></svg></span><span class="home-text"><b>Agents</b><span class="home-line" id="line-agents">Who works on what</span></span><span class="mark" id="mark-agents" hidden></span></a>
+        <a href="#stuck" data-tab="stuck" class="home-card sec-stuck"><span class="home-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg></span><span class="home-text"><b>Stuck <span class="count" id="count-stuck"></span></b><span class="home-line" id="line-stuck">Items that do not move</span></span><span class="mark" id="mark-stuck" hidden></span></a>
+        <a href="#throughput" data-tab="throughput" class="home-card sec-throughput"><span class="home-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/></svg></span><span class="home-text"><b>Throughput</b><span class="home-line" id="line-throughput">How fast items move</span></span><span class="mark" id="mark-throughput" hidden></span></a>
+        <a href="#server" data-tab="server" class="home-card sec-server"><span class="home-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg></span><span class="home-text"><b>Server</b><span class="home-line" id="line-server">The phone server, live</span></span><span class="mark" id="mark-server" hidden></span></a>
+        <a href="#incidents" data-tab="incidents" class="home-card sec-incidents"><span class="home-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4a6 6 0 0 0-6 6v4l-2 3h16l-2-3v-4a6 6 0 0 0-6-6z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></span><span class="home-text"><b>Incidents <span class="count" id="count-incidents"></span></b><span class="home-line" id="line-incidents">What went wrong on the server</span></span><span class="mark" id="mark-incidents" hidden></span></a>
+        <a href="#database" data-tab="database" class="home-card sec-database"><span class="home-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg></span><span class="home-text"><b>Database</b><span class="home-line" id="line-database">Tables and their records</span></span><span class="mark" id="mark-database" hidden></span></a>
+        <a href="#infrastructure" data-tab="infrastructure" class="home-card sec-infrastructure"><span class="home-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="6" rx="1"/><rect x="14" y="4" width="7" height="6" rx="1"/><rect x="8.5" y="15" width="7" height="6" rx="1"/><path d="M6.5 10v2.5h11V10M12 12.5V15"/></svg></span><span class="home-text"><b>Infrastructure</b><span class="home-line" id="line-infrastructure">Every part and its state</span></span><span class="mark" id="mark-infrastructure" hidden></span></a>
       </nav>
       <button class="back-btn" id="back" type="button" hidden>‹ All sections</button>
 
@@ -98,12 +98,12 @@
   </dialog>
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
-  <script src="model.js?v=1.11.0"></script>
-  <script src="github.js?v=1.11.0"></script>
-  <script src="metrics.js?v=1.11.0"></script>
-  <script src="incidents.js?v=1.11.0"></script>
-  <script src="database.js?v=1.11.0"></script>
-  <script src="infrastructure.js?v=1.11.0"></script>
-  <script src="app.js?v=1.11.0"></script>
+  <script src="model.js?v=1.12.0"></script>
+  <script src="github.js?v=1.12.0"></script>
+  <script src="metrics.js?v=1.12.0"></script>
+  <script src="incidents.js?v=1.12.0"></script>
+  <script src="database.js?v=1.12.0"></script>
+  <script src="infrastructure.js?v=1.12.0"></script>
+  <script src="app.js?v=1.12.0"></script>
 </body>
 </html>

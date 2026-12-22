@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.11.0 */
+/* factory-dashboard-v1.12.0 */
 // Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
 // The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
 (function (root) {
@@ -210,5 +210,22 @@
     return { text: m[1], test: m[2] === 'test' ? m[3] : null, byHand: m[2] === 'test' ? null : m[3] };
   }
 
-  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after, handled, checkTest };
+  // BL-076: which section needs the owner, how much and why; the same numbers the sections show
+  function attention(sig) {
+    const n = (k) => Math.max(0, Number(sig[k]) || 0);
+    const pl = (x, w) => `${x} ${w}${x === 1 ? '' : 's'}`;
+    const down = Array.isArray(sig.down) ? sig.down : [], warn = Array.isArray(sig.warnings) ? sig.warnings : [];
+    const out = {
+      waiting: { n: n('waiting'), why: `${pl(n('waiting'), 'point')} for you` },
+      conveyor: { n: n('blocked'), why: `${pl(n('blocked'), 'item')} blocked` },
+      stuck: { n: n('stuck'), why: `${pl(n('stuck'), 'item')} stuck or blocked` },
+      incidents: { n: n('unseen'), why: `${pl(n('unseen'), 'new incident')}` },
+      server: { n: Math.max(n('open') + (sig.away ? 1 : 0), warn.length), why: sig.away ? 'The server does not answer' : warn[0] || `${pl(n('open'), 'problem')} now` },
+      infrastructure: { n: down.length, why: `Down: ${down.join(', ')}` }
+    };
+    for (const k of Object.keys(out)) if (!out[k].n) out[k].why = '';
+    return out;
+  }
+
+  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after, handled, checkTest, attention };
 })(typeof window !== 'undefined' ? window : globalThis);

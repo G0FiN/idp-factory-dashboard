@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.11.0 */
+/* factory-dashboard-v1.12.0 */
 // The tab "Server" (BL-060): how the phone server is doing, live and for a day, a week or 30 days.
 // The server's address and its read-only key lie in the private source repository, read with the owner's GitHub token.
 (function (root) {
@@ -75,7 +75,7 @@
     return out;
   }
 
-  function create({ h, svg, $, ago, badge, stat, api }) {
+  function create({ h, svg, $, ago, badge, stat, api, notify }) {
     const page = $('server');
     let data = null, problem = null, period = 'day', timer = 0, busy = false, historyAt = 0, shown = false;
     const tables = new Set(); // charts shown as a table
@@ -132,6 +132,7 @@
       const v = data.values, p = data.phone, show = (x, text) => (known(x) ? text(x) : '-');
       const of = (used, total) => (known(used) && total ? `${Math.round(used / total * 100)}% of ${bytes(total)}` : null);
       const bad = problem ? [problem.message + ` Last answer ${ago(data.at)}, ${date(data.at)} ${clock(data.at)}.`] : warnings(data);
+      if (notify) notify({ warnings: problem ? [] : warnings(data) }); // BL-076: the Server card names what to look at
       const state = bad.length
         ? h('ul', { class: 'alerts' }, bad.map((t) => h('li', null, badge(problem ? 'critical' : 'warning', '⚠ ' + (problem ? 'No answer' : 'Look')), ' ', t)))
         : h('p', null, badge('pending', '✓ All good'), ' ', h('span', { class: 'muted' }, 'The server works, the phone is on power.'));

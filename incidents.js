@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.11.0 */
+/* factory-dashboard-v1.12.0 */
 // The tab "Incidents" (BL-061): what went wrong on the phone server, written down by the server itself.
 // The tab shows how many have not been seen yet, so this is asked every minute, also while another tab is open.
 (function (root) {
@@ -40,7 +40,7 @@
     return `${Math.round(h / 24)} days`;
   }
 
-  function create({ h, $, badge, plural, api }) {
+  function create({ h, $, badge, plural, api, notify }) {
     const page = $('incidents');
     let data = null, problem = null, shown = false, busy = false, awaySince = null;
     try { data = JSON.parse(localStorage.getItem(DATA_KEY) || 'null'); } catch (e) { /* not used */ }
@@ -63,6 +63,8 @@
     function count() {
       const n = (data ? data.unseen : 0) + (problem && problem.away ? 1 : 0);
       $('count-incidents').textContent = n ? String(n) : '';
+      // BL-076: the cards Incidents and Server say when something needs the owner
+      if (notify) notify({ unseen: data ? data.unseen : 0, open: data ? data.incidents.filter((x) => !x.ended).length : 0, away: !!(problem && problem.away) });
     }
 
     function see(ids) { if (ids.length) refresh({ seen: ids }); }
