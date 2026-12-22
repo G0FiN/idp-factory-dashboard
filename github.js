@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.14.0 */
+/* factory-dashboard-v1.15.0 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.
@@ -93,7 +93,7 @@
   async function sendAction(token, action) {
     const gh = client(token);
     const path = `/repos/${REPO}/contents/${INBOX}/${action.file}`;
-    const verb = action.type === 'answer' ? 'answered' : action.verdict === 'pass' ? 'passed' : 'did not pass';
+    const verb = action.type === 'answer' ? 'answered' : action.verdict === 'pass' ? 'passed' : action.verdict === 'agent' ? 'left to the agent' : 'did not pass';
     const body = {
       message: action.type === 'idea' ? 'BL-000 Dashboard: new idea' : `BL-000 Dashboard: ${action.question} ${verb}`,
       content: base64(JSON.stringify(action.body, null, 1) + '\n'),

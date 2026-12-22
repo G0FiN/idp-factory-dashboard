@@ -586,6 +586,7 @@ def run_actions(b):
     ctx, page, errors = open_page(b, token='good')
     tab(page, 'waiting')
     check('a check has OK and Feedback', buttons(page, 'Q-002').locator('button', has_text='OK').count() == 1 and buttons(page, 'Q-002').locator('button', has_text='Feedback').count() == 1)
+    check('BL-079 a check also has "Leave it to the agent"', buttons(page, 'Q-002').locator('button', has_text='Leave it to the agent').count() == 1 and buttons(page, 'Q-006').locator('button', has_text='Leave it').count() == 0)
     check('a question has Answer', buttons(page, 'Q-006').locator('button', has_text='Answer').count() == 1)
     check('an action has Done and Answer', buttons(page, 'Q-012').locator('button', has_text='Done').count() == 1)
     check('a question about no item says General and opens nothing', page.locator('#waiting .questions li', has_text='Q-012').locator('.item-link').count() == 0 and 'General' in page.locator('#waiting .questions li', has_text='Q-012').inner_text())
@@ -844,6 +845,11 @@ def run_refine(b):
     check('BL-072 after it ended the button works again', not page.is_disabled('#refine-btn') and 'Run /refine' in page.inner_text('#refine-btn'))
     hosts = {re.match(r'https?://([^/]+)', u).group(1) for u in mock['requests']}
     check('BL-072 runs are started only through api.github.com', hosts <= {'api.github.com', 'idp-tracker.g0fin.workers.dev'}, hosts)
+    # BL-079: a check can be left to the agent without marking it failed
+    buttons(page, 'Q-002').locator('button', has_text='Leave it to the agent').click(); buttons(page, 'Q-002').locator('button', has_text='Tap again').click()
+    page.wait_for_function("document.querySelector('#waiting .q-actions[data-q=\"Q-002\"]').textContent.includes('Sent')")
+    put = mock['puts'][-1]
+    check('BL-079 "Leave it to the agent" sends the check with the verdict agent, never as failed', put['file']['question'] == 'Q-002' and put['file']['verdict'] == 'agent' and put['message'] == 'BL-000 Dashboard: Q-002 left to the agent', put)
     check('BL-072 no script errors', not errors, errors)
     ctx.close()
 
