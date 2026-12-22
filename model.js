@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.13.0 */
+/* factory-dashboard-v1.14.0 */
 // Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
 // The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
 (function (root) {
@@ -227,5 +227,14 @@
     return out;
   }
 
-  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after, handled, checkTest, attention };
+  // BL-078: open points in groups, in this order; inside a group the oldest first (the order of `waiting`); empty groups left out
+  const GROUPS = [['decision', 'Decisions'], ['question', 'Questions'], ['action', 'Actions'], ['verify', 'Checks']];
+  function groupWaiting(points) {
+    const known = new Set(GROUPS.map(([k]) => k));
+    const by = (k) => points.filter((p) => (known.has(p.kind) ? p.kind : 'question') === k)
+      .sort((a, b) => (b.ageDays ?? -1) - (a.ageDays ?? -1) || a.id.localeCompare(b.id));
+    return GROUPS.map(([kind, title]) => ({ kind, title, points: by(kind) })).filter((g) => g.points.length);
+  }
+
+  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after, handled, checkTest, attention, groupWaiting };
 })(typeof window !== 'undefined' ? window : globalThis);
