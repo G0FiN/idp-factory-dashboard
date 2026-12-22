@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.24.0 */
+/* factory-dashboard-v1.25.0 */
 // Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
 // The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
 (function (root) {

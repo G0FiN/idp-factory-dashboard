@@ -1,14 +1,15 @@
-/* factory-dashboard-v1.24.0 */
+/* factory-dashboard-v1.25.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.24.0';
+  const VERSION = '1.25.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
   const OUTBOX_KEY = 'idp_factory_dashboard_outbox_v1';
   const SORT_KEY = 'idp_factory_dashboard_sort_v1'; // BL-081: how Waiting for you is sorted, on this device
+  const SEEN_KEY = 'idp_factory_dashboard_seen_v1'; // BL-088: the open points already shown on this device's screen
   const FOLD_KEY = 'idp_factory_dashboard_folded_v1'; // BL-080: which groups of Waiting for you are folded, on this device
   const SENT_KEEP_MS = 24 * 3600 * 1000;
   const REFRESH_MS = 60000;
@@ -599,11 +600,17 @@
         h('p', { class: 'muted' }, 'The next agent tells you more and removes these.'),
         h('ul', null, failed.map((f) => h('li', null, h('strong', null, f.question || '?'), ' ', f.text ? `"${f.text}": ` : '', f.error || '')))));
     }
+    // BL-088: points not shown on this device's screen yet are marked "New"; the marks stay for this visit
+    const seen = seenSet(all.map((q) => q.id));
+    for (const q of open) if (!seen.has(q.id)) freshPoints.add(q.id);
+    const isNew = (q) => freshPoints.has(q.id) && !sent.includes(q.id);
+    const newPill = (list) => { const n = list.filter(isNew).length; return n ? h('span', { class: 'new-pill' }, `${n} new`) : null; };
     const row = (q) => {
       questions.set(q.id, q);
-      return h('li', { 'data-q-row': q.id },
+      return h('li', { 'data-q-row': q.id, class: isNew(q) ? 'is-new' : null },
         h('div', { class: 'q-head' },
           h('a', { href: repoUrl('docs/backlog/QUESTIONS.md') + '#' + q.id.toLowerCase(), target: '_blank', rel: 'noopener' }, q.id),
+          isNew(q) ? h('span', { class: 'new-pill' }, 'New') : null,
           badge('plain', KIND[q.kind] || q.kind), itemLink(q.item, view),
           h('span', { class: 'muted age' }, q.ageDays === null ? '' : q.ageDays === 0 ? 'asked today' : `asked ${days(q.ageDays)} ago`)),
         h('p', null, checkText(q.title)),
@@ -629,19 +636,44 @@
       // BL-082: groups and the items inside them fold like "Sent, waiting for /refine": the same <details> block, kept on this device
       const fold = (key, el) => { el.addEventListener('toggle', () => { if (el.open === isFolded(key)) storeFolded(key, !el.open); }); return el; };
       root.append(h('div', { id: 'open-points' }, groups.map((g) => fold(g.kind, h('details', { class: 'point-group sent-box', 'data-group': g.kind, open: isFolded(g.kind, g.points.length) ? null : '' },
-        h('summary', { class: 'group' }, g.title, ' ', h('span', { class: 'group-count' }, String(g.points.length))),
+        h('summary', { class: 'group' }, g.title, ' ', h('span', { class: 'group-count' }, String(g.points.length)), newPill(g.points)),
         g.blocks
           ? g.blocks.map((b) => fold('item:' + b.item, h('details', { class: 'item-block sent-box nested', 'data-item': b.item, open: isFolded('item:' + b.item, 0) ? null : '' },
-            h('summary', { class: 'item-head' }, itemHead(b.item, view), ' ', h('span', { class: 'group-count' }, String(b.points.length)), openIcon(b.item, view)),
+            h('summary', { class: 'item-head' }, itemHead(b.item, view), ' ', h('span', { class: 'group-count' }, String(b.points.length)), newPill(b.points), openIcon(b.item, view)),
             h('ol', { class: 'questions' }, b.points.map(row)))))
           : h('ol', { class: 'questions' }, g.points.map(row))), g.points.length))));
     }
     else root.append(emptyNote(sent.length ? 'Nothing else is waiting for you.' : 'Nothing is waiting for you.'));
+    watchSeen(root);
     if (sent.length) {
       root.append(h('details', { class: 'sent-box', id: 'sent-points' },
         h('summary', null, `Sent, waiting for /refine (${sent.length})`),
         h('ol', { class: 'questions' }, all.filter((q) => sent.includes(q.id)).map(row))));
     }
+  }
+
+  // BL-088: the ids already shown here; the very first time every point counts as seen, so nothing is marked
+  const freshPoints = new Set();
+  function seenSet(ids) {
+    let list = null;
+    try { list = JSON.parse(localStorage.getItem(SEEN_KEY)); } catch (e) { list = null; }
+    if (!Array.isArray(list)) { list = ids; localStorage.setItem(SEEN_KEY, JSON.stringify(list)); }
+    return new Set(list);
+  }
+  function markSeen(id) {
+    const set = seenSet([]);
+    if (set.has(id)) return;
+    set.add(id); localStorage.setItem(SEEN_KEY, JSON.stringify([...set].slice(-2000)));
+  }
+  // A point counts as seen once its row was on the screen, inside an open group and item block
+  let seenWatch = null;
+  function watchSeen(root) {
+    if (seenWatch) seenWatch.disconnect();
+    if (!('IntersectionObserver' in window)) return;
+    seenWatch = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting && currentTab() === 'waiting') { markSeen(e.target.dataset.qRow); seenWatch.unobserve(e.target); }
+    });
+    for (const li of root.querySelectorAll('#open-points li.is-new')) seenWatch.observe(li);
   }
 
   // BL-080: folded groups, kept on this device; the first time Decisions are open and a group over 10 points is folded
@@ -984,7 +1016,7 @@
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(DATA_KEY);
     localStorage.removeItem(OUTBOX_KEY);
-    localStorage.removeItem(FOLD_KEY); localStorage.removeItem(SORT_KEY); // BL-084: nothing of this device's use is left
+    localStorage.removeItem(FOLD_KEY); localStorage.removeItem(SORT_KEY); localStorage.removeItem(SEEN_KEY); freshPoints.clear(); // BL-084: nothing of this device's use is left
     state.outbox = []; drafts.clear();
     Object.assign(state, { token: null, raw: null, savedAt: null, error: null, offline: false });
     for (const t of TABS) $(t).replaceChildren();

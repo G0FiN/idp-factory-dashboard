@@ -578,6 +578,7 @@ def run(b):
     # --- BL-072: /refine from the dashboard ---
     run_refine(b)
     run_work_release(b)
+    run_new_marks(b)
     run_folding(b)
 
     # --- PWA: installable, opens offline ---
@@ -882,6 +883,33 @@ def run_actions(b):
     check('no script errors while acting', not errors and not errors2, errors + errors2)
     ctx.close()
     mock['tokens']['readonly'] = 'read'
+
+
+def run_new_marks(b):  # BL-088: "New" on the points not shown on this device yet
+    repo = actions_repo(); mock['repo'] = repo
+    ctx, page, errors = open_page(b, token='good')
+    tab(page, 'waiting', unfold=False); page.wait_for_selector('#open-points')
+    check('BL-088 the first visit marks nothing', page.locator('.new-pill').count() == 0 and page.locator('li.is-new').count() == 0)
+    bk = copy.deepcopy(repo['contents']['m7'])
+    bk['questions'].append(q('Q-801', 'BL-005', 'question', 'open', '2026-12-19', 'A brand new question'))
+    repo['contents']['m8'] = bk; repo['branches']['master'] = 'm8'
+    page.click('#refresh'); page.wait_for_selector('.point-group[data-group=question] > summary .new-pill')
+    G = '.point-group[data-group=question]'
+    check('BL-088 a new point marks its group with "1 new"', page.inner_text(G + ' > summary .new-pill') == '1 new' and page.locator('#open-points > details > summary .new-pill').count() == 1)
+    page.click(G + ' > summary'); page.wait_for_timeout(50)
+    blk = page.locator(G + ' .item-block[data-item="BL-005"]')
+    check('BL-088 and its item block with "1 new"', blk.locator('> summary .new-pill').inner_text() == '1 new')
+    seen0 = page.evaluate("JSON.parse(localStorage.getItem('idp_factory_dashboard_seen_v1'))")
+    check('BL-088 a point in a folded block is not seen yet', 'Q-801' not in seen0)
+    blk.locator('> summary').click(); page.wait_for_selector('li.is-new[data-q-row="Q-801"]')
+    row = page.locator('li[data-q-row="Q-801"]')
+    check('BL-088 the new point shows "New" and a stripe; the others do not', row.locator('.new-pill').inner_text() == 'New' and page.locator('li.is-new').count() == 1)
+    page.wait_for_function("JSON.parse(localStorage.getItem('idp_factory_dashboard_seen_v1')).includes('Q-801')")
+    check('BL-088 once shown on the screen it is seen, and the mark stays for this visit', row.locator('.new-pill').count() == 1)
+    page.reload(); tab(page, 'waiting', unfold=False); page.wait_for_selector('#open-points')
+    check('BL-088 on the next visit the marks are gone', page.locator('.new-pill').count() == 0)
+    check('BL-088 no script errors', not errors, errors)
+    ctx.close()
 
 
 def run_folding(b):  # BL-080, BL-084: on a first visit everything is folded

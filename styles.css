@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.24.0 */
+/* factory-dashboard-v1.25.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -349,3 +349,7 @@ button.primary[disabled] { opacity: .5; cursor: not-allowed; }
   .progress-line { transition: none; }
   .progress-line span { animation: none; left: 0; width: 100%; opacity: .6; }
 }
+/* BL-088: "New" on the points not shown on this device yet, "N new" on their group and item */
+.new-pill { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.5;
+  background: var(--accent); color: #fff; vertical-align: middle; }
+.questions li.is-new { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
