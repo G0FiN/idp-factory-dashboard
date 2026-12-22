@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.22.0 */
+/* factory-dashboard-v1.23.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -336,3 +336,7 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .run-report summary { cursor: pointer; font-size: .85rem; color: var(--muted); margin-top: 6px; }
 .run-report .refine-report { max-height: 40vh; font-size: .8rem; }
 button.primary[disabled] { opacity: .5; cursor: not-allowed; }
+/* BL-086: ideas waiting for /refine in the Intake column */
+.card.idea-intake { border-style: dashed; }
+.card.idea-intake .card-id { color: var(--c-waiting, var(--warning)); }
+.idea-card.flash { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color 1s; }
