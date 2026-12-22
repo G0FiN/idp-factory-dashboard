@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.24.0 */
+/* factory-dashboard-v1.25.0 */
 // The tab "Database" (BL-062): the tables of the phone server, their columns, links and number of records, refreshed
 // every 5 seconds while the tab is open. The server reads all of it from the database itself, so a new table shows by itself.
 (function (root) {
