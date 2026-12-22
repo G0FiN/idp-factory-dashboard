@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.12.0 */
+/* factory-dashboard-v1.13.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -181,8 +181,16 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .ideas { background: var(--surface); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; display: grid; gap: 8px; }
 .ideas h3 { margin: 0; font-size: .95rem; }
 .ideas .add-idea { justify-self: start; }
-.idea-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
-.idea-list li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.idea-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; max-height: 50vh; overflow: auto; }
+.idea-list-title { font-size: .85rem; color: var(--muted); margin-top: 4px; }
+/* BL-077: one card per sent idea */
+.idea-card { background: var(--raised); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; }
+.idea-text { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.idea-text.full { display: block; -webkit-line-clamp: none; }
+.idea-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: .8rem; }
+.idea-actions { margin-top: 0; }
+.idea-actions button { min-height: 34px; padding: 4px 12px; }
+.idea-card textarea { width: 100%; }
 .q-buttons button { min-height: 40px; padding: 6px 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--raised); font-weight: 600; }
 .q-buttons button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .q-buttons button:disabled { opacity: .5; cursor: default; }
