@@ -13,7 +13,7 @@ The control room of the IDP Tracker "software factory": a PWA that shows, close 
 Address: `https://g0fin.github.io/idp-factory-dashboard/` (GitHub Pages, branch `main`, root).
 
 ## How it gets the data
-No server. The browser reads `docs/backlog/backlog.json` (written by `scripts/backlog.py` in idp-tracker-source) and the commits of `master` and of every `claude/*` branch through the GitHub API. It refreshes every minute while open; content is kept per commit, so a refresh without new pushes costs one request. The last data stays on the device for offline use.
+No server. The browser reads `docs/backlog/backlog.json` (written by `scripts/backlog.py` in idp-tracker-source) and the commits of `master` and of every `claude/*` branch through the GitHub API. It refreshes every minute while open; content is kept per commit, so a refresh without new pushes costs one request. While it refreshes a thin line moves at the top of the page (still with "reduce motion", BL-087). The last data stays on the device for offline use.
 
 The rules that make the data right (stages, log lines, one commit = one iteration, `blocked`) are in idp-tracker-source: `docs/backlog/RULES.md`. Decisions: backlog items BL-025 (this dashboard), BL-027 (adding ideas), BL-028 (private code), and ADR-004.
 
