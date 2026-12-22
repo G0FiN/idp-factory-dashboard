@@ -142,8 +142,8 @@ check('after: a dependency built or in Owner check, not done', M.after(needs, de
   const pts = [{ id: 'Q-5', kind: 'verify', ageDays: 1 }, { id: 'Q-1', kind: 'question', ageDays: 2 }, { id: 'Q-3', kind: 'decision', ageDays: 0 },
     { id: 'Q-2', kind: 'question', ageDays: 9 }, { id: 'Q-4', kind: 'verify', ageDays: 5 }, { id: 'Q-6', kind: 'odd', ageDays: 1 }];
   const g = M.groupWaiting(pts, 'oldest-question');
-  check('BL-078 groups in order Decisions, Questions, Actions, Checks; an empty group is left out', g.map((x) => x.title).join() === 'Decisions,Questions,Checks', g.map((x) => x.title));
-  check('BL-078 inside a group the oldest first', g[1].points.map((p) => p.id).join() === 'Q-2,Q-1,Q-6' && g[2].points.map((p) => p.id).join() === 'Q-4,Q-5', g.map((x) => x.points.map((p) => p.id)));
+  check('BL-083 groups in order Questions, Decisions, Actions, Checks; an empty group is left out', g.map((x) => x.title).join() === 'Questions,Decisions,Checks', g.map((x) => x.title));
+  check('BL-078 inside a group the oldest first', g[0].points.map((p) => p.id).join() === 'Q-2,Q-1,Q-6' && g[2].points.map((p) => p.id).join() === 'Q-4,Q-5', g.map((x) => x.points.map((p) => p.id)));
   check('BL-078 every point is in exactly one group', g.reduce((n, x) => n + x.points.length, 0) === pts.length);
 }
 

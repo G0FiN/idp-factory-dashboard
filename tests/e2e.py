@@ -596,13 +596,13 @@ def run_actions(b):
     check('an action has Done and Answer', buttons(page, 'Q-012').locator('button', has_text='Done').count() == 1)
     check('a question about no item says General and opens nothing', page.locator('#waiting .questions li', has_text='Q-012').locator('.item-link').count() == 0 and 'General' in page.locator('#waiting .questions li', has_text='Q-012').inner_text())
     groups = page.eval_on_selector_all('#open-points .point-group', "gs => gs.map(g => [g.querySelector(':scope > summary').textContent.trim(), [...g.querySelectorAll('[data-q-row]')].map(r => r.dataset.qRow)])")
-    check('BL-078 open points are grouped: Decisions, Questions, Actions, Checks, each with its count, oldest first',
-          groups == [['Decisions 1', ['Q-013']], ['Questions 2', ['Q-006', 'Q-014']], ['Actions 1', ['Q-012']], ['Checks 2', ['Q-002', 'Q-010']]], groups)
+    check('BL-078 BL-083 open points are grouped: Questions, Decisions, Actions, Checks, each with its count, oldest first',
+          groups == [['Questions 2', ['Q-006', 'Q-014']], ['Decisions 1', ['Q-013']], ['Actions 1', ['Q-012']], ['Checks 2', ['Q-002', 'Q-010']]], groups)
     ids = [i for _, g in groups for i in g]
     check('BL-078 a point is in one group only, and a sent one in none', len(ids) == len(set(ids)) and 'Q-011' not in ids, ids)
     # BL-080: a group folds and unfolds by its header, kept on this device; chips jump to a group
     chips = page.eval_on_selector_all('#group-chips .chip', 'cs => cs.map(c => c.textContent)')
-    check('BL-080 a row of chips names each group with its count', chips == ['Decisions 1', 'Questions 2', 'Actions 1', 'Checks 2'], chips)
+    check('BL-080 a row of chips names each group with its count', chips == ['Questions 2', 'Decisions 1', 'Actions 1', 'Checks 2'], chips)
     G = '.point-group[data-group=verify] > summary'
     page.click(G); page.wait_for_timeout(50)
     check('BL-080 a tap on a header folds its group; the count stays', not page.is_visible('.point-group[data-group=verify] ol') and page.inner_text(G + ' .group-count') == '2'
@@ -859,12 +859,21 @@ def run_folding(b):  # BL-080: the first time, a group over 10 points starts fol
     blocks = page.eval_on_selector_all('.point-group[data-group=verify] .item-block', "bs => bs.map(b => [b.dataset.item, b.querySelector('.item-head').textContent, [...b.querySelectorAll('[data-q-row]')].map(r => r.dataset.qRow)])")
     check('BL-081 by default the points of one item are together, in their order, the newest item first, with its heading',
           [b[0] for b in blocks] == ['BL-005', 'BL-002'] and blocks[0][2] == ['Q-701', 'Q-702'] and blocks[0][1].startswith('BL-005 ') and blocks[1][2][:3] == ['Q-002', 'Q-010', 'Q-500'], blocks)
-    page.select_option('#waiting-sort', 'oldest-item')
+    check('BL-083 no dropdown on the page; sorting is a small icon button with its order in its name', page.locator('#waiting select').count() == 0
+          and page.inner_text('#sort-btn').strip() == '' and page.get_attribute('#sort-btn', 'aria-label') == 'Sort: Newest item first' and not page.is_visible('#sort-menu'))
+    page.click('#sort-btn')
+    check('BL-083 the button opens a menu of the three orders, the chosen one ticked', page.is_visible('#sort-menu') and page.eval_on_selector_all('#sort-menu [role=menuitemradio]', "bs => bs.map(b => [b.dataset.order, b.getAttribute('aria-checked')])")
+          == [['newest-item', 'true'], ['oldest-item', 'false'], ['oldest-question', 'false']])
+    page.keyboard.press('Escape')
+    check('BL-083 Escape closes the menu', not page.is_visible('#sort-menu') and page.get_attribute('#sort-btn', 'aria-expanded') == 'false')
+    page.click('#sort-btn'); page.mouse.click(5, 5)
+    check('BL-083 a tap outside closes it', not page.is_visible('#sort-menu'))
+    page.click('#sort-btn'); page.click('#sort-menu [data-order=oldest-item]')
     check('BL-081 Oldest item first turns the items around', page.eval_on_selector_all('.point-group[data-group=verify] .item-block', 'bs => bs.map(b => b.dataset.item)') == ['BL-002', 'BL-005'])
-    page.select_option('#waiting-sort', 'oldest-question'); page.reload(); page.wait_for_selector('#open-points')
+    page.click('#sort-btn'); page.click('#sort-menu [data-order=oldest-question]'); page.reload(); page.wait_for_selector('#open-points')
     rows = page.eval_on_selector_all('.point-group[data-group=verify] [data-q-row]', 'rs => rs.map(r => r.dataset.qRow)')
     check('BL-081 Oldest question first is the old order without item headings, and the choice is kept after a reload',
-          page.input_value('#waiting-sort') == 'oldest-question' and page.locator('#open-points .item-head').count() == 0 and rows[0] == 'Q-002' and rows.index('Q-702') < rows.index('Q-701'), rows)
+          page.get_attribute('#sort-btn', 'aria-label') == 'Sort: Oldest question first' and page.locator('#open-points .item-head').count() == 0 and rows[0] == 'Q-002' and rows.index('Q-702') < rows.index('Q-701'), rows)
     check('BL-080 no script errors', not errors, errors)
     ctx.close()
 
