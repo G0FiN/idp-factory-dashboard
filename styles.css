@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.17.0 */
+/* factory-dashboard-v1.18.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -305,3 +305,6 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .sort-row select { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
 .item-head { font-size: .85rem; font-weight: 600; margin: 8px 0 2px; }
 .item-head .item-link { text-align: left; }
+/* BL-024: copies of the database on the Server tab */
+#server-backups .problem { color: var(--critical); font-weight: 600; margin: 0 0 6px; }
+#server-backups tr.missing td { color: var(--muted); }

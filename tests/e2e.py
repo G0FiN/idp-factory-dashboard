@@ -208,7 +208,11 @@ def server_answer(route):
         'battery': {'status': 'NOT_CHARGING', 'health': 'GOOD', 'cycles': 858, 'plugged': 'PLUGGED_AC'}, 'wifi': {'speed': 866, 'frequency': 5500},
         'programs': {'server': {'version': '<b>v1</b>', 'runtime': 'Node.js v24', 'since': now - 86400000, 'commit': '80a0624abcdef'}, 'google': {'ok': True, 'checked_at': now - 120000}, 'updates': {'state': 'waiting', 'message': 'The tests on GitHub are still running.', 'checked_at': now - 60000}, 'tunnel': {'version': '2026.12.2', 'running': True, 'since': now - 86400000}},
         'database': {'size': 36920, 'metrics_size': 9e6, 'ok': True, 'checked_at': now, 'accounts': 1, 'sessions': 3, 'environments': 2, 'items': 12, 'deleted_items': 1, 'samples': 43000},
-        'starts': {'total': 12, 'day': 1, 'recent': [{'at': '2026-12-18T10:0%d:00.000Z' % (9 - i), 'version': 'v1'} for i in range(5)]}}
+        'starts': {'total': 12, 'day': 1, 'recent': [{'at': '2026-12-18T10:0%d:00.000Z' % (9 - i), 'version': 'v1'} for i in range(5)]},
+        'backups': phone.get('backups') or {'old': False, 'newest': '2026-12-18T09:00:00.000Z', 'failed': None, 'places': {
+            'phone': {'count': 7, 'keep': 10, 'newest': '2026-12-18T09:00:00.000Z', 'oldest': '2026-12-12T09:00:00.000Z', 'version': '<i>v1</i>'},
+            'drive': {'count': 0, 'keep': 30, 'newest': None, 'oldest': None, 'version': None, 'state': 'not set up', 'error': None},
+            'mac': {'count': 3, 'keep': 30, 'newest': '2026-12-17T09:00:00.000Z', 'oldest': '2026-12-15T09:00:00.000Z', 'version': 'v1'}}}}
     if period:
         back, step = {'day': (86400000, 300000), 'week': (604800000, 1800000), 'month': (2592000000, 7200000)}[period]
         at = [t for i, t in enumerate(range((now - back) // step * step + step, now, step)) if not (phone['hole'] and 100 <= i < 130)]
@@ -921,6 +925,10 @@ def run_server(b):
     check('BL-060 the highest value of the period is named', 'highest 39.9 °C' in page.inner_text('[data-chart=bat_temp]'))
     check('BL-060 texts of the server are never HTML', '<b>v1</b>' in page.inner_text('#server-facts'))
     facts = page.inner_text('#server-facts'); check('BL-064 the running commit and the state of the updates are named', '80a0624' in facts and '80a0624a' not in facts and 'waiting: The tests on GitHub are still running. (checked 1 min ago)' in facts, facts)
+    bk = page.inner_text('#server-backups')
+    check('BL-024 the copies of the database are shown per place: how many, newest, oldest, server version; Drive not set up yet',
+          '7 of 10' in bk and 'server <i>v1</i>' in bk and 'Google Drive' in bk and 'none yet (not set up yet)' in bk and '3 of 30' in bk and 'All good' in text and 'older than 2 days' not in bk, bk)
+    check("BL-024 a place without copies is marked", page.get_attribute('#server-backups tr[data-place=drive]', 'class') == 'missing')
     check('BL-060 the GitHub token is never sent to the server', {a for _, a in phone['requests'] if a} == {'Bearer metrics-key'}, phone['requests'])
     check('BL-060 nothing is wider than a phone', page.locator('body').evaluate('e => document.documentElement.scrollWidth') <= 390)
     page.locator('[data-chart=node_cpu] svg').scroll_into_view_if_needed(); page.locator('[data-chart=node_cpu] svg').hover()
@@ -936,6 +944,15 @@ def run_server(b):
     check('BL-060 the open table stays open', page.locator('[data-chart=bat_temp] tbody tr').count() > 200)
     page.click('#server-periods button:has-text("30 days")'); page.wait_for_selector('#server-charts:not(.waiting)')
     check('BL-060 the period changes every chart', phone['requests'][-1][0] == 'month' and '30 days' in page.get_attribute('[data-chart=load1] svg', 'aria-label'))
+    phone['backups'] = {'old': True, 'newest': '2026-12-15T09:00:00.000Z', 'failed': None, 'places': {
+        'phone': {'count': 1, 'keep': 10, 'newest': '2026-12-15T09:00:00.000Z', 'oldest': '2026-12-15T09:00:00.000Z', 'version': 'v1'},
+        'drive': {'count': 0, 'keep': 30, 'newest': None, 'oldest': None, 'version': None, 'state': 'failing', 'error': 'Google Drive answered 403'},
+        'mac': {'count': 0, 'keep': 30, 'newest': None, 'oldest': None, 'version': None}}}
+    page.clock.run_for(11000); page.wait_for_selector('#server-now:has-text("No copy of the database")')
+    text = page.inner_text('#server'); bk = page.inner_text('#server-backups')
+    check('BL-024 a newest copy older than 2 days and a failing Drive are pointed out', 'No copy of the database for 2 days' in text and 'Copies cannot reach Google Drive' in text
+          and 'older than 2 days' in bk and 'failing: Google Drive answered 403' in bk and 'waiting' in page.get_attribute('#server-backups', 'class'), text)
+    phone.pop('backups')
     phone['down'] = True; page.clock.run_for(11000); page.wait_for_selector('#server-now:has-text("No answer")')
     text = page.inner_text('#server-now'); check('BL-060 a silent server is said with the time of its last answer', 'does not answer' in text and 'Last answer' in text and page.locator('[data-chart=load1] .line').count() > 0, text)
     page.reload(); page.wait_for_selector('#server-now:has-text("No answer")')

@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.17.0 */
+/* factory-dashboard-v1.18.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.17.0';
+  const VERSION = '1.18.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';

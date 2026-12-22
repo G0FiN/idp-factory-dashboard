@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.17.0 */
+/* factory-dashboard-v1.18.0 */
 // The tab "Server" (BL-060): how the phone server is doing, live and for a day, a week or 30 days.
 // The server's address and its read-only key lie in the private source repository, read with the owner's GitHub token.
 (function (root) {
@@ -50,6 +50,8 @@
     add(d.programs.tunnel.running === false || v.tunnel_links === 0, 'The tunnel to Cloudflare does not work');
     add(p.disk_total && v.disk_used / p.disk_total > 0.9, 'The storage is almost full');
     add(v.mem_used / p.mem_total > 0.92, 'The memory is almost full');
+    add(d.backups && d.backups.old, 'No copy of the database for 2 days'); // BL-024
+    add(d.backups && d.backups.places.drive.state === 'failing', 'Copies cannot reach Google Drive');
     add(d.starts.recent.length > 3 && d.at - Date.parse(d.starts.recent[3].at) < 3600000, 'The server started 4 times or more in the last hour');
     return out;
   }
@@ -162,7 +164,25 @@
           ['Tunnel', t.running ? since(t.since) : 'does not run'], ['Tunnel version', t.version]]),
         facts('Database', [['File check', db.ok ? `no errors, ${date(db.checked_at)} ${clock(db.checked_at)}` : 'damaged'], ['Accounts', db.accounts], ['Signed-in devices', db.sessions],
           ['Environments', db.environments], ['Activities', db.items], ['Deleted activities', db.deleted_items], ['Size', bytes(db.size)],
-          ['Measurements kept', `${whole(db.samples)}, ${bytes(db.metrics_size)}`]])));
+          ['Measurements kept', `${whole(db.samples)}, ${bytes(db.metrics_size)}`]]),
+        backupFacts(d.backups)));
+    }
+
+    // BL-024: the copies of the database, per place: how many, the newest and the oldest, the server version of the newest
+    function backupFacts(b) {
+      if (!b) return '';
+      const when = (iso) => (iso ? `${date(Date.parse(iso))} ${clock(Date.parse(iso))}` : null);
+      const NAMES = { phone: 'On the phone', drive: 'Google Drive', mac: 'The Mac' };
+      const DRIVE = { 'not set up': 'not set up yet', 'no password': 'no password on the phone', failing: 'failing', working: 'working', 'set up': 'set up' };
+      const rows = Object.entries(NAMES).map(([place, name]) => {
+        const p = b.places[place] || {};
+        const state = place === 'drive' && p.state !== 'working' ? ` (${DRIVE[p.state] || p.state}${p.error ? ': ' + p.error : ''})` : '';
+        const text = p.count ? `${p.count} of ${p.keep}, newest ${when(p.newest)}, oldest ${when(p.oldest)}, server ${p.version}` : 'none yet';
+        return h('tr', { 'data-place': place, class: p.count ? '' : 'missing' }, h('th', { scope: 'row' }, name), h('td', null, text + state));
+      });
+      return h('section', { class: 'chart' + (b.old ? ' waiting' : ''), id: 'server-backups' }, h('h3', null, 'Copies of the database'),
+        b.old ? h('p', { class: 'problem' }, b.newest ? `The newest copy is from ${when(b.newest)}: older than 2 days.` : 'There is no copy anywhere yet.') : '',
+        h('table', { class: 'table' }, h('tbody', null, rows)));
     }
 
     // What the phone's updater did last (BL-064)
