@@ -147,23 +147,29 @@ def answer(route):
             return send(200, {'name': name, 'type': 'file', 'sha': fd[name]['sha'], 'content': base64.b64encode(json.dumps(fd[name]['file']).encode('utf-8')).decode('ascii')})
         return send(200, {'name': name, 'type': 'file'}) if name in mock['files'] else send(404, {'message': 'Not Found'})
     # BL-072: /refine as a workflow, started only by a press
-    rf = mock.setdefault('refine', {'runs': [], 'dispatches': 0})
-    if req.method == 'POST' and path == base + '/actions/workflows/refine.yml/dispatches':
-        if verdict == 'read': return send(403, {'message': 'Resource not accessible by personal access token'})
-        rf['dispatches'] += 1; rf['body'] = json.loads(req.post_data)
-        rf['runs'].append({'id': 900 + len(rf['runs']), 'status': 'queued', 'conclusion': None, 'created_at': NOW, 'run_started_at': NOW,
-                           'html_url': f'https://github.com/{REPO}/actions/runs/{900 + len(rf["runs"])}', 'steps': [], 'report': None})
-        return route.fulfill(status=204, body='', headers={'Access-Control-Allow-Origin': '*'})
-    if path == base + '/actions/workflows/refine.yml/runs':
+    # BL-072, BL-085: /refine, /work and /release as workflows, each started only by a press
+    stores = {k: mock.setdefault(k, {'runs': [], 'dispatches': 0}) for k in ('refine', 'work', 'release')}
+    first = {'refine': 900, 'work': 1900, 'release': 2900}
+    titles = {'refine': 'Refine report', 'work': 'Work report', 'release': 'Release report'}
+    m = re.match(re.escape(base) + r'/actions/workflows/(refine|work|release)\.yml/(dispatches|runs)$', path)
+    if m:
+        kind, what = m.groups(); rf = stores[kind]
+        if what == 'dispatches' and req.method == 'POST':
+            if verdict == 'read': return send(403, {'message': 'Resource not accessible by personal access token'})
+            rf['dispatches'] += 1; rf['body'] = json.loads(req.post_data); rid = first[kind] + len(rf['runs'])
+            rf['runs'].append({'id': rid, 'status': 'queued', 'conclusion': None, 'created_at': NOW, 'run_started_at': NOW,
+                               'html_url': f'https://github.com/{REPO}/actions/runs/{rid}', 'steps': [], 'report': None})
+            return route.fulfill(status=204, body='', headers={'Access-Control-Allow-Origin': '*'})
         return send(200, {'total_count': len(rf['runs']), 'workflow_runs': [{k: v for k, v in r.items() if k not in ('steps', 'report')} for r in rf['runs'][::-1][:1]]})
+    every = [(k, r) for k, st in stores.items() for r in st['runs']]
     m = re.match(re.escape(base) + r'/actions/runs/(\d+)/jobs$', path)
     if m:
-        r = next((r for r in rf['runs'] if r['id'] == int(m.group(1))), None)
+        r = next((r for _, r in every if r['id'] == int(m.group(1))), None)
         return send(200, {'jobs': [{'id': r['id'] * 10, 'steps': r['steps']}] if r else []})
     m = re.match(re.escape(base) + r'/check-runs/(\d+)/annotations$', path)
     if m:
-        r = next((r for r in rf['runs'] if r['id'] * 10 == int(m.group(1))), None)
-        return send(200, [{'title': 'Refine report', 'message': r['report']}] if r and r['report'] else [])
+        k, r = next(((k, r) for k, r in every if r['id'] * 10 == int(m.group(1))), (None, None))
+        return send(200, [{'title': titles[k], 'message': r['report']}] if r and r['report'] else [])
     if path == base + '/contents/server/metrics-key.json':
         return send(200, json.dumps({**KEY, 'key': phone.get('repo_key', KEY['key'])}), 'application/vnd.github.raw+json')
     if path == base + '/contents/docs/backlog/backlog.json':
@@ -555,6 +561,7 @@ def run(b):
 
     # --- BL-072: /refine from the dashboard ---
     run_refine(b)
+    run_work_release(b)
     run_folding(b)
 
     # --- PWA: installable, opens offline ---
@@ -893,12 +900,48 @@ def run_folding(b):  # BL-080, BL-084: on a first visit everything is folded
     ctx.close()
 
 
+def run_work_release(b):  # BL-085: Work on top of Queue, Release on top of Ready for release, one run at a time with Refine
+    for k in ('refine', 'work', 'release'): mock[k] = {'runs': [], 'dispatches': 0}
+    mock['repo'] = actions_repo()
+    ctx, page, errors = open_page(b, token='good')
+    page.wait_for_selector('#conveyor #work-btn')
+    check('BL-085 Work sits at the top of the Queue column, Release at the top of Ready for release', page.locator('#conveyor .column[data-stage=queue] #work-btn').count() == 1
+          and page.locator('#conveyor .column[data-stage="ready-for-release"] #release-btn').count() == 1, page.inner_text('#conveyor')[:300])
+    check('BL-085 Release is off while its column is empty, and says why', page.is_disabled('#release-btn') and 'Nothing is Ready for release' in page.inner_text('#release-box'))
+    check('BL-085 Work is on with the items in Queue; nothing runs unless pressed', not page.is_disabled('#work-btn') and page.inner_text('#work-btn') == 'Work' and mock['work']['dispatches'] == 0)
+    page.click('#work-btn'); page.wait_for_selector('#work-bar')
+    w = mock['work']
+    check('BL-085 one press starts one /work run of master', w['dispatches'] == 1 and w['body'] == {'ref': 'master'} and mock['refine']['dispatches'] == 0 and mock['release']['dispatches'] == 0, w)
+    check('BL-085 while it runs its button is off and says so', page.is_disabled('#work-btn') and 'Running' in page.inner_text('#work-btn'))
+    tab(page, 'waiting'); page.wait_for_selector('#refine-btn')
+    check('BL-085 one run at a time: Refine is off while /work runs, and says why', page.is_disabled('#refine-btn') and 'Another run is going' in page.inner_text('#refine-box'), page.inner_text('#refine-box'))
+    page.locator('#refine-btn').click(force=True); page.wait_for_timeout(100)
+    check('BL-085 a press on another button meanwhile starts nothing', mock['refine']['dispatches'] == 0)
+    run = w['runs'][-1]; run.update(status='completed', conclusion='success', report='Built BL-003.\n<b>x</b>')
+    run['steps'] = [{'name': 'Run /work', 'status': 'completed', 'conclusion': 'success'}]
+    tab(page, 'conveyor'); page.clock.run_for(6000); page.wait_for_selector('#work-report', state='attached')
+    page.click('#work-box .run-report summary')
+    check('BL-085 at the end its report, folded, as text', page.inner_text('#work-report') == 'Built BL-003.\n<b>x</b>' and page.locator('#work-report b').count() == 0 and page.get_attribute('#work-link', 'href') == run['html_url'])
+    tab(page, 'waiting'); page.wait_for_selector('#refine-btn')
+    check('BL-085 after it ended Refine works again', not page.is_disabled('#refine-btn'))
+    # something Ready for release: Release starts /release
+    bk = copy.deepcopy(mock['repo']['contents']['m7'])
+    bk['items'].append(item('BL-009', 'built', 'ready-for-release', '2026-12-12', [('2026-12-12', 'refining'), ('2026-12-16', 'built')]))
+    mock['repo']['contents']['m8'] = bk; mock['repo']['branches']['master'] = 'm8'
+    page.click('#refresh'); tab(page, 'conveyor'); page.wait_for_selector('#release-btn:not([disabled])')
+    check('BL-085 with an item Ready for release, Release is on', page.inner_text('#release-btn') == 'Release')
+    page.click('#release-btn'); page.wait_for_selector('#release-bar')
+    check('BL-085 Release starts one /release run', mock['release']['dispatches'] == 1 and mock['release']['body'] == {'ref': 'master'} and page.is_disabled('#work-btn'))
+    check('BL-085 no script errors', not errors, errors)
+    ctx.close()
+
+
 def run_refine(b):
     mock['repo'] = actions_repo(); mock['refine'] = {'runs': [], 'dispatches': 0}
     ctx, page, errors = open_page(b, token='readonly')
     tab(page, 'waiting')
     page.wait_for_selector('#refine-btn')
-    check('BL-072 Waiting for you has "Run /refine (N waiting)" with what waits in the inbox', page.inner_text('#refine-btn') == 'Run /refine (1 waiting)', page.inner_text('#refine-btn'))
+    check('BL-072 BL-085 Waiting for you has "Refine (N waiting)" with what waits in the inbox', page.inner_text('#refine-btn') == 'Refine (1 waiting)', page.inner_text('#refine-btn'))
     check('BL-072 nothing runs unless the owner presses', mock['refine']['dispatches'] == 0 and not any('dispatches' in u for u in mock['requests']))
     page.click('#refine-btn'); page.wait_for_selector('#refine-error')
     check('BL-072 a token without Actions says what to change', 'Actions: Read and write' in page.inner_text('#refine-error') and mock['refine']['dispatches'] == 0, page.inner_text('#refine-error'))
@@ -923,7 +966,7 @@ def run_refine(b):
     page.clock.run_for(6000); page.wait_for_selector('#refine-report')
     check('BL-072 at the end the short report, as text, never HTML', page.inner_text('#refine-report') == 'Applied 3 answers.\n<b>BL-090</b> planned.' and page.locator('#refine-report b').count() == 0, page.inner_text('#refine-report'))
     check('BL-072 and a link to the run', page.get_attribute('#refine-link', 'href') == run['html_url'] and page.get_attribute('#refine-bar', 'aria-valuenow') == '100')
-    check('BL-072 after it ended the button works again', not page.is_disabled('#refine-btn') and 'Run /refine' in page.inner_text('#refine-btn'))
+    check('BL-072 after it ended the button works again', not page.is_disabled('#refine-btn') and 'Refine (' in page.inner_text('#refine-btn'))
     hosts = {re.match(r'https?://([^/]+)', u).group(1) for u in mock['requests']}
     check('BL-072 runs are started only through api.github.com', hosts <= {'api.github.com', 'idp-tracker.g0fin.workers.dev'}, hosts)
     # BL-079: a check can be left to the agent without marking it failed

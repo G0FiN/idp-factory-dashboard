@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.21.0 */
+/* factory-dashboard-v1.22.0 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.
@@ -194,20 +194,21 @@
     }
   }
 
-  // BL-072: /refine on GitHub Actions, started only by the owner's press. The token needs Actions: Read and write.
-  const REFINE = `/repos/${REPO}/actions/workflows/refine.yml`;
-  async function startRefine(token) {
+  // BL-072, BL-085: /refine, /work and /release on GitHub Actions, each started only by the owner's press.
+  // The token needs Actions: Read and write. Each workflow writes its report as an annotation with this title.
+  const RUNS = { refine: ['refine.yml', 'Refine report'], work: ['work.yml', 'Work report'], release: ['release.yml', 'Release report'] };
+  async function startRun(token, kind) {
     try {
-      await client(token).get(`${REFINE}/dispatches`, false, 'POST', { ref: BASE });
+      await client(token).get(`/repos/${REPO}/actions/workflows/${RUNS[kind][0]}/dispatches`, false, 'POST', { ref: BASE });
     } catch (e) {
       if (e instanceof WriteError) throw new WriteError('This token cannot start runs. On GitHub give it Actions: Read and write, then press again.');
       throw e;
     }
   }
   // The newest run, its job with the steps, and its report once it ended
-  async function refineState(token) {
+  async function runState(token, kind) {
     const gh = client(token);
-    const runs = await gh.get(`${REFINE}/runs?per_page=1`);
+    const runs = await gh.get(`/repos/${REPO}/actions/workflows/${RUNS[kind][0]}/runs?per_page=1`);
     const run = runs && runs.workflow_runs && runs.workflow_runs[0];
     if (!run) return { run: null };
     const jobs = await gh.get(`/repos/${REPO}/actions/runs/${run.id}/jobs`);
@@ -215,12 +216,14 @@
     let report = null;
     if (job && run.status === 'completed') {
       const notes = await gh.get(`/repos/${REPO}/check-runs/${job.id}/annotations`);
-      const note = (notes || []).find((a) => a.title === 'Refine report');
+      const note = (notes || []).find((a) => a.title === RUNS[kind][1]);
       report = note ? note.message : null;
     }
     return { run: { id: run.id, status: run.status, conclusion: run.conclusion, created: run.created_at, started: run.run_started_at, url: run.html_url },
       steps: job ? (job.steps || []).map((x) => ({ name: x.name, status: x.status, conclusion: x.conclusion })) : [], report };
   }
+  const startRefine = (token) => startRun(token, 'refine');
+  const refineState = (token) => runState(token, 'refine');
 
-  root.GitHub = { REPO, BASE, RELEASE, AuthError, AccessError, WriteError, checkToken, readJson, load, sendAction, startRefine, refineState, readIdea, changeIdea };
+  root.GitHub = { REPO, BASE, RELEASE, AuthError, AccessError, WriteError, checkToken, readJson, load, sendAction, startRun, runState, startRefine, refineState, readIdea, changeIdea };
 })(window);

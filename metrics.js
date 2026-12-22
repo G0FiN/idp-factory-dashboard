@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.21.0 */
+/* factory-dashboard-v1.22.0 */
 // The tab "Server" (BL-060): how the phone server is doing, live and for a day, a week or 30 days.
 // The server's address and its read-only key lie in the private source repository, read with the owner's GitHub token.
 (function (root) {
