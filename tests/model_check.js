@@ -160,5 +160,15 @@ check('after: a dependency built or in Owner check, not done', M.after(needs, de
   check('BL-081 oldest question first: no item blocks, the old order', q.blocks === null && q.points.map((p) => p.id).join() === 'Q-30,Q-40,Q-12,Q-9,Q-50', q.points.map((p) => p.id));
 }
 
+{
+  const texts = new Map([['20261221T100000Z-IDEA-bbbb.json', { text: 'From the phone', at: '2026-12-21T10:00:00Z' }], ['20261220T100000Z-IDEA-cccc.json', null]]);
+  const got = M.intakeIdeas({
+    mine: [{ file: '20261222T090000Z-IDEA-aaaa.json', body: { text: 'Mine', at: '2026-12-22T09:00:00Z' } }, { file: 'x', error: 'refused', body: { text: 'Not sent' } }],
+    inbox: ['20261222T090000Z-IDEA-aaaa.json', '20261221T100000Z-IDEA-bbbb.json', '20261220T100000Z-IDEA-cccc.json', '20261219T100000Z-Q-1-dddd.json', '20261218T100000Z-IDEA-eeee.json'],
+    texts, open: [{ text: 'Row to process', date: '2026-12-19' }, { text: 'Filed', date: '2026-12-18', item: 'BL-090' }] });
+  check('BL-086 Intake: this device\'s ideas, the others still in the inbox, open INTAKE.md rows; each once, newest first; taken, failed and filed ones left out',
+    got.map((x) => x.text || x.key).join('|') === 'Mine|From the phone|Row to process|20261218T100000Z-IDEA-eeee.json' && got[3].at === '2026-12-18T10:00:00Z', got);
+}
+
 console.log(`${passed}/${total} checks passed`);
 process.exit(passed === total ? 0 : 1);

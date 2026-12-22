@@ -2,7 +2,7 @@
 
 The control room of the IDP Tracker "software factory": a PWA that shows, close to real time, the backlog of [G0FiN/idp-tracker-source](https://github.com/G0FiN/idp-tracker-source) (private; the app itself is published from the public G0FiN/idp-tracker) as a conveyor.
 
-- **Conveyor**: a column per stage (Intake, Refinement, Ready to plan, Queue, Build, Owner check, Done), cards with days on the stage, commits (iterations), open points, the agent branch and blocked or stuck marks.
+- **Conveyor**: a column per stage (Intake, Refinement, Ready to plan, Queue, Build, Owner check, Done), cards with days on the stage, commits (iterations), open points, the agent branch and blocked or stuck marks. Intake also shows the ideas you sent that wait for /refine (dashed cards; a tap opens them in the + window) and the INTAKE.md rows not made into an item yet (BL-086).
 - **Agents**: every `claude/*` branch with work that is not in `master`, its last commit and its items.
 - **Stuck**: blocked items, and items in Build without a commit for 2 days.
 - **The cards** (BL-076): every section has its own icon and colour; a card whose section needs you shows a red mark with the number and one line of why (points waiting, items stuck or blocked, new incidents, a server problem, parts down); calm cards stay plain.

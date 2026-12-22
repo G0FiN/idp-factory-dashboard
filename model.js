@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.22.0 */
+/* factory-dashboard-v1.23.0 */
 // Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
 // The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
 (function (root) {
@@ -254,5 +254,20 @@
     }).filter((g) => g.points.length);
   }
 
-  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after, handled, checkTest, attention, groupWaiting, SORTS };
+  // BL-086: the ideas in the Intake column: sent from the dashboard (this device's, then the others' still in the inbox), and
+  // the rows of INTAKE.md that /refine has not made into an item yet. Each once, the newest first.
+  function intakeIdeas({ mine = [], inbox = [], texts = new Map(), open = [] } = {}) {
+    const out = [], seen = new Set();
+    for (const a of mine) if (!a.error && a.body) { seen.add(a.file); out.push({ key: a.file, file: a.file, text: a.body.text || '', at: a.body.at || null }); }
+    for (const name of inbox.filter((n) => n.includes('-IDEA-') && !seen.has(n))) {
+      const got = texts.get(name);
+      if (got === null) continue; // /refine took it
+      const at = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/.exec(name);
+      out.push({ key: name, file: name, text: got ? got.text : '', at: got && got.at ? got.at : at ? `${at[1]}-${at[2]}-${at[3]}T${at[4]}:${at[5]}:${at[6]}Z` : null });
+    }
+    for (const r of open) if (!/BL-\d+/.test(r.item || '')) out.push({ key: 'intake:' + r.text, file: null, text: r.text || '', at: r.date || null });
+    return out.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  }
+
+  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after, handled, checkTest, attention, groupWaiting, SORTS, intakeIdeas };
 })(typeof window !== 'undefined' ? window : globalThis);

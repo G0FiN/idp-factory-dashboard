@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.22.0 */
+/* factory-dashboard-v1.23.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.22.0';
+  const VERSION = '1.23.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -304,6 +304,7 @@
       ideaTexts.set(name, f ? { text: String(f.body.text || ''), at: f.body.at || null } : null);
     } catch (e) { ideaTexts.delete(name); return; }
     refreshIdeas();
+    if (state.raw) renderConveyor(data()); // BL-086: its card in Intake
   }
   function refreshIdeas() {
     const panel = $('idea-panel');
@@ -461,6 +462,29 @@
 
   function badge(cls, label, title) { return h('span', { class: 'badge ' + cls, title }, label); }
 
+  function intakeIdeas() {
+    const m = (state.raw && state.raw.master) || {};
+    const list = Model.intakeIdeas({ mine: state.outbox.filter((x) => x.type === 'idea'), inbox: m.inbox || [], texts: ideaTexts, open: (m.backlog || {}).ideas || [] });
+    for (const x of list) if (x.file && !x.text && ideaTexts.get(x.file) === undefined && state.token) readOther(x.file);
+    return list;
+  }
+  // An idea in Intake: the start of its text, when, and that it waits for /refine; a tap opens it in the + window (Edit, Delete)
+  function ideaIntakeCard(x) {
+    const text = x.text || (x.file ? 'Loading\u2026' : '');
+    return h('button', { class: 'card idea-intake', type: 'button', 'data-idea': x.key, onclick: () => showIdea(x) },
+      h('span', { class: 'card-id' }, 'Idea'),
+      h('span', { class: 'card-title' }, text.length > 90 ? text.slice(0, 88).trimEnd() + '\u2026' : text),
+      h('span', { class: 'card-meta' }, shortTime(x.at)),
+      h('span', { class: 'badges' }, badge('pending', 'waits for /refine')));
+  }
+  function showIdea(x) {
+    openIdea();
+    requestAnimationFrame(() => {
+      const el = [...$('idea-panel').querySelectorAll('.idea-card')].find((c) => (x.file ? c.dataset.file === x.file : c.textContent.includes(x.text)));
+      if (el) { el.scrollIntoView({ block: 'nearest' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1500); }
+    });
+  }
+
   function card(it, view) {
     const meta = [];
     if (it.daysOnStage !== null) meta.push(days(it.daysOnStage) + ' on stage');
@@ -497,11 +521,14 @@
       return;
     }
     const board = h('div', { class: 'board' });
+    const ideas = intakeIdeas(); // BL-086: the ideas waiting for /refine are in Intake too
     for (const s of Model.STAGES) {
+      const extra = s === 'intake' ? ideas.map(ideaIntakeCard) : [];
       board.append(h('div', { class: 'column', 'data-stage': s },
-        h('h2', { class: 'column-head' }, Model.STAGE_NAMES[s], h('span', { class: 'count' }, String(stages[s].length))),
+        h('h2', { class: 'column-head' }, Model.STAGE_NAMES[s], h('span', { class: 'count' }, String(stages[s].length + extra.length))),
+        ...extra,
         s === 'queue' ? runBox('work', view) : s === 'ready-for-release' ? runBox('release', view) : null, // BL-085
-        stages[s].length ? stages[s].map((it) => card(it, view)) : h('p', { class: 'empty small' }, 'Empty')));
+        stages[s].length ? stages[s].map((it) => card(it, view)) : extra.length ? null : h('p', { class: 'empty small' }, 'Empty')));
     }
     root.append(board);
     const out = [...Model.OUT, 'unknown'].filter((s) => stages[s].length);

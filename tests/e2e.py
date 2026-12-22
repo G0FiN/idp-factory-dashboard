@@ -790,6 +790,17 @@ def run_actions(b):
     oc = page.locator(f'#ideas .idea-card[data-file="{other}"]')
     check('BL-077 an idea sent from another device shows its text, as text, and can be edited too', oc.count() == 1 and 'From the <b>phone</b>' in oc.inner_text() and 'from another device' in oc.inner_text() and oc.locator('b').count() == 0 and oc.locator('button', has_text='Edit').count() == 1, oc.inner_text() if oc.count() else '')
     check('ideas are not counted as open points', page.inner_text('#count-waiting') == '5', page.inner_text('#count-waiting'))
+    # BL-086: the ideas waiting for /refine are in the Intake column of the Conveyor
+    tab(page, 'conveyor'); page.wait_for_selector(f'#conveyor .column[data-stage=intake] .idea-intake[data-idea="{other}"]:has-text("From the")')
+    col = page.locator('#conveyor .column[data-stage=intake]'); ctext = col.inner_text()
+    n_ideas = col.locator('.idea-intake').count()
+    check('BL-086 Intake shows the ideas waiting for /refine, as text, and not the ones already made into an item', 'Темна тема для ночі' in ctext and 'From the <b>phone</b>' in ctext
+          and col.locator('b').count() == 0 and 'Older idea' not in ctext and 'waits for /refine' in ctext, ctext)
+    check('BL-086 the Intake count counts them', col.locator('.column-head .count').inner_text() == str(n_ideas + col.locator('.card:not(.idea-intake)').count()) and n_ideas >= 2, (n_ideas, ctext))
+    if page.is_visible('#idea-panel'): page.click('#idea-close'); page.wait_for_selector('#idea-panel', state='hidden')
+    col.locator(f'.idea-intake[data-idea="{other}"]').click(); page.wait_for_selector('#idea-panel:not([hidden])')
+    check('BL-086 a tap on an idea in Intake opens it in the + window, with Edit', page.locator(f'#ideas .idea-card[data-file="{other}"] button', has_text='Edit').count() == 1)
+    page.click('#idea-close'); page.wait_for_selector('#idea-panel', state='hidden'); page.click('#idea-fab'); tab(page, 'waiting')
     # BL-073: quick answers written by the agent are buttons; one tap answers
     labels = buttons(page, 'Q-013').locator('button').all_inner_texts()
     check('BL-073 a question that needs only agreement shows its short answers as buttons', labels == ['Agreed and go', 'Change something'], labels)
