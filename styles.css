@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.20.0 */
+/* factory-dashboard-v1.21.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -185,8 +185,7 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .idea-list-title { font-size: .85rem; color: var(--muted); margin-top: 4px; }
 /* BL-077: one card per sent idea */
 .idea-card { background: var(--raised); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; }
-.idea-text { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
-.idea-text.full { display: block; -webkit-line-clamp: none; }
+.idea-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .idea-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: .8rem; }
 .idea-actions { margin-top: 0; }
 .idea-actions button { min-height: 34px; padding: 4px 12px; }
@@ -322,3 +321,9 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .sent-box.nested > summary { color: var(--text); font-weight: 600; font-size: .9rem; }
 .sent-box.nested > summary .item-link { font-weight: 600; text-align: left; }
 .sent-box summary::marker { color: var(--muted); }
+/* BL-084: an item block's header folds; a small icon at its right opens the item */
+.sent-box.nested > summary { display: list-item; }
+.item-head .item-name { color: var(--accent); }
+.open-item { float: right; width: 30px; height: 30px; margin: -4px -6px 0 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); display: grid; place-items: center; }
+.open-item .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.open-item:hover, .open-item:focus-visible { background: var(--surface); color: var(--text); }

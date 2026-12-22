@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.20.0 */
+/* factory-dashboard-v1.21.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.20.0';
+  const VERSION = '1.21.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -268,9 +268,8 @@
     return box;
   }
 
-  // BL-077: every sent idea is a card of its own: two lines (tap for all), when, its state; Edit and Delete until /refine takes it
+  // BL-077: every sent idea is a card of its own: its whole text (BL-084), when, its state; Edit and Delete until /refine takes it
   const ideaTexts = new Map();   // inbox file -> its idea, read from GitHub (ideas sent from another device)
-  const ideaOpen = new Set();    // cards shown in full
   const ideaNotes = new Map();   // inbox file -> what happened to it ("Filed by /refine as it was")
   const ideaErrors = new Map();  // inbox file -> why Delete did not work
   let ideaEdit = null;           // { file, text } while one is being changed
@@ -326,9 +325,7 @@
       if (ideaEdit.error) li.append(h('p', { class: 'form-error' }, ideaEdit.error));
       return li;
     }
-    const full = ideaOpen.has(x.file || x.text);
-    const text = h('p', { class: 'idea-text' + (full ? ' full' : ''), title: full ? null : 'Tap to see all' }, x.text);
-    text.addEventListener('click', () => { const k = x.file || x.text; if (ideaOpen.has(k)) ideaOpen.delete(k); else ideaOpen.add(k); text.classList.toggle('full'); });
+    const text = h('p', { class: 'idea-text' }, x.text); // BL-084: the whole text, its lines kept
     li.append(text, h('div', { class: 'idea-meta' }, badge(x.tone, x.label), x.at ? h('span', { class: 'muted' }, shortTime(x.at)) : null, x.other ? h('span', { class: 'muted' }, 'from another device') : null));
     if (x.error) {
       const retry = h('button', { type: 'button' }, 'Send again');
@@ -598,12 +595,12 @@
         h('button', { type: 'button', class: 'chip', 'data-group': g.kind, onclick: () => { setFolded(g.kind, false); const el = root.querySelector(`.point-group[data-group="${g.kind}"]`); if (el) el.scrollIntoView({ block: 'start' }); } },
           `${g.title} ${g.points.length}`)), h('span', { class: 'sort-wrap' }, btn, menu)));
       // BL-082: groups and the items inside them fold like "Sent, waiting for /refine": the same <details> block, kept on this device
-      const fold = (key, el, n = 0) => { el.addEventListener('toggle', () => { if (el.open === isFolded(key, n)) storeFolded(key, !el.open); }); return el; };
+      const fold = (key, el) => { el.addEventListener('toggle', () => { if (el.open === isFolded(key)) storeFolded(key, !el.open); }); return el; };
       root.append(h('div', { id: 'open-points' }, groups.map((g) => fold(g.kind, h('details', { class: 'point-group sent-box', 'data-group': g.kind, open: isFolded(g.kind, g.points.length) ? null : '' },
         h('summary', { class: 'group' }, g.title, ' ', h('span', { class: 'group-count' }, String(g.points.length))),
         g.blocks
           ? g.blocks.map((b) => fold('item:' + b.item, h('details', { class: 'item-block sent-box nested', 'data-item': b.item, open: isFolded('item:' + b.item, 0) ? null : '' },
-            h('summary', { class: 'item-head' }, itemLink(b.item, view), ' ', h('span', { class: 'group-count' }, String(b.points.length))),
+            h('summary', { class: 'item-head' }, itemHead(b.item, view), ' ', h('span', { class: 'group-count' }, String(b.points.length)), openIcon(b.item, view)),
             h('ol', { class: 'questions' }, b.points.map(row)))))
           : h('ol', { class: 'questions' }, g.points.map(row))), g.points.length))));
     }
@@ -629,10 +626,9 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('sort-menu') && !$('sort-menu').hidden) { e.stopPropagation(); closeSort(); $('sort-btn').focus(); } });
   function sortOrder() { const v = localStorage.getItem(SORT_KEY); return Model.SORTS.includes(v) ? v : 'newest-item'; }
   function foldState() { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { return {}; } }
-  function isFolded(kind, n) {
+  function isFolded(kind) { // BL-084: with no choice made on this device, every group and item block starts folded
     const st = foldState();
-    if (kind in st) return !!st[kind];
-    return kind !== 'decision' && n > 10;
+    return kind in st ? !!st[kind] : true;
   }
   function storeFolded(key, shut) { const st = foldState(); st[key] = shut; localStorage.setItem(FOLD_KEY, JSON.stringify(st)); }
   function setFolded(kind, shut) {
@@ -750,6 +746,19 @@
   }
 
   // The item of a question: its number and title open its details (BL-039); text only, never HTML
+  // BL-084: an item block's header folds and unfolds; its card opens only from the small icon at its right
+  function itemHead(id, view) {
+    const it = view.items.find((x) => x.id === id);
+    return h('span', { class: 'item-name' }, it ? `${it.id} ${it.title}` : id === 'GENERAL' ? 'General' : id);
+  }
+  function openIcon(id, view) {
+    const it = view.items.find((x) => x.id === id);
+    if (!it) return null;
+    const icon = svg('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' });
+    for (const d of ['M14 4h6v6', 'M20 4l-9 9', 'M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5']) icon.append(svg('path', { d }));
+    return h('button', { type: 'button', class: 'open-item', 'aria-label': `Open ${it.id}`, title: `Open ${it.id}`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); openDetails(it, view); } }, icon);
+  }
   function itemLink(id, view) {
     const it = view.items.find((x) => x.id === id);
     if (!it) return h('span', { class: 'muted' }, id === 'GENERAL' ? 'General' : id);
@@ -912,6 +921,7 @@
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(DATA_KEY);
     localStorage.removeItem(OUTBOX_KEY);
+    localStorage.removeItem(FOLD_KEY); localStorage.removeItem(SORT_KEY); // BL-084: nothing of this device's use is left
     state.outbox = []; drafts.clear();
     Object.assign(state, { token: null, raw: null, savedAt: null, error: null, offline: false });
     for (const t of TABS) $(t).replaceChildren();
