@@ -1,13 +1,14 @@
-/* factory-dashboard-v1.16.0 */
+/* factory-dashboard-v1.17.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.16.0';
+  const VERSION = '1.17.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
   const TAB_KEY = 'idp_factory_dashboard_tab_v1';
   const OUTBOX_KEY = 'idp_factory_dashboard_outbox_v1';
+  const SORT_KEY = 'idp_factory_dashboard_sort_v1'; // BL-081: how Waiting for you is sorted, on this device
   const FOLD_KEY = 'idp_factory_dashboard_folded_v1'; // BL-080: which groups of Waiting for you are folded, on this device
   const SENT_KEEP_MS = 24 * 3600 * 1000;
   const REFRESH_MS = 60000;
@@ -581,7 +582,14 @@
     };
     // BL-078: the open points in groups by type, each with its count; BL-080: each folds and unfolds, a row of chips jumps to one
     if (open.length) {
-      const groups = Model.groupWaiting(open);
+      const order = sortOrder();
+      const groups = Model.groupWaiting(open, order, view.items);
+      const sel = h('select', { id: 'waiting-sort', 'aria-label': 'Sort' },
+        [['newest-item', 'Newest item first'], ['oldest-item', 'Oldest item first'], ['oldest-question', 'Oldest question first']].map(([v, t]) => {
+          const o = h('option', { value: v }, t); if (v === order) o.selected = true; return o;
+        }));
+      sel.addEventListener('change', () => { localStorage.setItem(SORT_KEY, sel.value); renderWaiting(view); const s2 = $('waiting-sort'); if (s2) s2.focus(); });
+      root.append(h('label', { class: 'sort-row muted' }, 'Sort: ', sel));
       root.append(h('nav', { id: 'group-chips', class: 'group-chips', 'aria-label': 'Groups' }, groups.map((g) =>
         h('button', { type: 'button', class: 'chip', 'data-group': g.kind, onclick: () => { setFolded(g.kind, false); const el = root.querySelector(`.point-group[data-group="${g.kind}"]`); if (el) el.scrollIntoView({ block: 'start' }); } },
           `${g.title} ${g.points.length}`))));
@@ -590,7 +598,9 @@
         return h('section', { class: 'point-group' + (shut ? ' folded' : ''), 'data-group': g.kind },
           h('h2', { class: 'group' }, h('button', { type: 'button', class: 'group-toggle', 'aria-expanded': String(!shut), onclick: () => setFolded(g.kind, !isFolded(g.kind, g.points.length)) },
             h('span', { class: 'fold-arrow', 'aria-hidden': 'true' }, '\u25b8'), g.title, ' ', h('span', { class: 'group-count' }, String(g.points.length)))),
-          h('ol', { class: 'questions', hidden: shut ? '' : null }, g.points.map(row)));
+          h('div', { class: 'group-body', hidden: shut ? '' : null }, g.blocks
+            ? g.blocks.map((b) => h('div', { class: 'item-block', 'data-item': b.item }, h('h3', { class: 'item-head' }, itemLink(b.item, view)), h('ol', { class: 'questions' }, b.points.map(row))))
+            : h('ol', { class: 'questions' }, g.points.map(row))));
       })));
     }
     else root.append(emptyNote(sent.length ? 'Nothing else is waiting for you.' : 'Nothing is waiting for you.'));
@@ -602,6 +612,7 @@
   }
 
   // BL-080: folded groups, kept on this device; the first time Decisions are open and a group over 10 points is folded
+  function sortOrder() { const v = localStorage.getItem(SORT_KEY); return Model.SORTS.includes(v) ? v : 'newest-item'; }
   function foldState() { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || '{}') || {}; } catch (e) { return {}; } }
   function isFolded(kind, n) {
     const st = foldState();
@@ -614,7 +625,7 @@
     const sec = document.querySelector(`#open-points .point-group[data-group="${kind}"]`);
     if (!sec) return;
     sec.classList.toggle('folded', shut);
-    sec.querySelector('ol').hidden = shut;
+    sec.querySelector('.group-body').hidden = shut;
     sec.querySelector('.group-toggle').setAttribute('aria-expanded', String(!shut));
   }
 

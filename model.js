@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.16.0 */
+/* factory-dashboard-v1.17.0 */
 // Pure computations on the backlog data: no network, no DOM, no clock of its own (now is passed in).
 // The data format is docs/backlog/backlog.json of idp-tracker (schema 1); the rules are its docs/backlog/RULES.md.
 (function (root) {
@@ -229,12 +229,30 @@
 
   // BL-078: open points in groups, in this order; inside a group the oldest first (the order of `waiting`); empty groups left out
   const GROUPS = [['decision', 'Decisions'], ['question', 'Questions'], ['action', 'Actions'], ['verify', 'Checks']];
-  function groupWaiting(points) {
+  // BL-081: inside a group the points of one item stay together in their own order (by number); the items newest first by the
+  // day they were created ('newest-item', the default), oldest first ('oldest-item'), or no items, the oldest point first ('oldest-question')
+  const SORTS = ['newest-item', 'oldest-item', 'oldest-question'];
+  const qnum = (id) => Number(String(id).replace(/\D/g, '')) || 0;
+  function groupWaiting(points, order = 'newest-item', items = []) {
     const known = new Set(GROUPS.map(([k]) => k));
-    const by = (k) => points.filter((p) => (known.has(p.kind) ? p.kind : 'question') === k)
-      .sort((a, b) => (b.ageDays ?? -1) - (a.ageDays ?? -1) || a.id.localeCompare(b.id));
-    return GROUPS.map(([kind, title]) => ({ kind, title, points: by(kind) })).filter((g) => g.points.length);
+    const created = new Map(items.map((it) => [it.id, it.created || '']));
+    const titles = new Map(items.map((it) => [it.id, it.title || '']));
+    const oldest = (a, b) => (b.ageDays ?? -1) - (a.ageDays ?? -1) || a.id.localeCompare(b.id);
+    return GROUPS.map(([kind, title]) => {
+      const mine = points.filter((p) => (known.has(p.kind) ? p.kind : 'question') === kind);
+      if (order === 'oldest-question' || !SORTS.includes(order)) return { kind, title, points: mine.sort(oldest), blocks: null };
+      const by = new Map();
+      for (const p of mine) { if (!by.has(p.item)) by.set(p.item, []); by.get(p.item).push(p); }
+      const sign = order === 'oldest-item' ? 1 : -1;
+      const day = (id) => created.get(id) || '';
+      const blocks = [...by.entries()].map(([item, ps]) => ({ item, title: titles.get(item) || '', points: ps.sort((a, b) => qnum(a.id) - qnum(b.id)) }))
+        .sort((a, b) => {
+          if (!day(a.item) !== !day(b.item)) return day(a.item) ? -1 : 1; // points of no known item come last
+          return sign * day(a.item).localeCompare(day(b.item)) || sign * qnum(a.item) - sign * qnum(b.item) || a.item.localeCompare(b.item);
+        });
+      return { kind, title, points: blocks.flatMap((x) => x.points), blocks };
+    }).filter((g) => g.points.length);
   }
 
-  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after, handled, checkTest, attention, groupWaiting };
+  root.Model = { STAGES, OUT, STAGE_NAMES, STUCK_DAYS, itemsOf, combine, byStage, waiting, throughput, times, daysSince, median, waitsFor, after, handled, checkTest, attention, groupWaiting, SORTS };
 })(typeof window !== 'undefined' ? window : globalThis);
