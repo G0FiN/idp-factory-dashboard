@@ -89,6 +89,7 @@ mock = {'repo': initial_repo(), 'tokens': {'good': 'ok', 'expired': 401, 'other'
 
 def answer(route):
     req = route.request
+    if mock.get('hold') is not None: return mock['hold'].append(route)  # BL-087: held until the check lets it go
     mock['requests'].append(req.url)
     if mock['offline']:
         return route.abort('internetdisconnected')
@@ -360,6 +361,21 @@ def run(b):
     page.click('#details-close')
     page.click('.out summary')
     check('titles are shown as text, never as HTML', '<b>bold</b> title' in page.inner_text('.out') and page.locator('.out .card b').count() == 0)
+
+    # BL-087: a thin moving line at the top while the dashboard refreshes, gone after
+    check('BL-087 no line at the top while nothing refreshes', page.locator('#progress-line').is_hidden())
+    mock['hold'] = []; page.click('#refresh'); page.wait_for_selector('#progress-line.on')
+    moving = page.eval_on_selector('#progress-line span', 'e => getComputedStyle(e).animationName')
+    check('BL-087 while it refreshes a thin line moves at the top', page.is_visible('#progress-line') and moving == 'progress-move' and page.eval_on_selector('#progress-line', 'e => e.getBoundingClientRect().height') <= 4, moving)
+    held, mock['hold'] = mock['hold'], None
+    for r in held: answer(r)
+    page.wait_for_selector('#progress-line', state='hidden')
+    check('BL-087 when the refresh ends the line fades away', not page.is_visible('#progress-line'))
+    page.emulate_media(reduced_motion='reduce'); mock['hold'] = []; page.click('#refresh'); page.wait_for_selector('#progress-line.on')
+    check('BL-087 with "reduce motion" the line does not move', page.eval_on_selector('#progress-line span', 'e => getComputedStyle(e).animationName') == 'none')
+    held, mock['hold'] = mock['hold'], None
+    for r in held: answer(r)
+    page.wait_for_selector('#progress-line', state='hidden'); page.emulate_media(reduced_motion='no-preference')
 
     # --- refreshing: cheap, and new pushes appear within a minute ---
     before = len(mock['requests'])

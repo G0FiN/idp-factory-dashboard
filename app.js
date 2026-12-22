@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.23.0 */
+/* factory-dashboard-v1.24.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.23.0';
+  const VERSION = '1.24.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -415,6 +415,10 @@
   function renderStatus() {
     const el = $('status');
     if (!state.token) { el.textContent = 'Not connected'; return; }
+    // BL-087: a thin moving line at the top while the dashboard refreshes
+    const line = $('progress-line');
+    if (state.loading) { clearTimeout(line._off); line.hidden = false; requestAnimationFrame(() => line.classList.add('on')); }
+    else if (!line.hidden) { line.classList.remove('on'); clearTimeout(line._off); line._off = setTimeout(() => { if (!state.loading) line.hidden = true; }, 300); }
     if (state.loading && !state.raw) { el.textContent = 'Loading...'; return; }
     const parts = [];
     if (state.savedAt) parts.push('Updated ' + ago(state.savedAt));
