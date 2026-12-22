@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.12.0 */
+/* factory-dashboard-v1.13.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.12.0';
+  const VERSION = '1.13.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -259,24 +259,108 @@
     } else {
       box.append(h('button', { type: 'button', class: 'primary add-idea', onclick: () => { drafts.set(IDEA.id, { mode: 'idea', text: '' }); updateControls(); const t = document.querySelector('#ideas textarea'); if (t) t.focus(); } }, '+ Add idea'));
     }
-    const rows = [];
-    for (const a of state.outbox.filter((x) => x.type === 'idea')) {
-      const label = a.state === 'sent' ? 'Sent; the next /refine files it' : a.error ? 'Not sent' : 'Waiting for a connection';
-      const row = h('li', { 'data-file': a.file }, badge(a.error ? 'critical' : 'pending', label), ' ', a.body.text);
-      if (a.error) {
-        const retry = h('button', { type: 'button' }, 'Send again');
-        retry.addEventListener('click', () => { a.error = null; saveOutbox(); flush(); });
-        row.append(h('div', { class: 'q-actions' }, h('span', { class: 'form-error' }, a.error), retry));
-      }
-      rows.push(row);
-    }
-    const mine = new Set(state.outbox.map((a) => a.file));
-    const others = ((state.raw && state.raw.master && state.raw.master.inbox) || []).filter((n) => n.includes('-IDEA-') && !mine.has(n));
-    if (others.length) rows.push(h('li', null, badge('pending', 'Sent'), ` ${plural(others.length, 'idea')} from another device, waiting for /refine`));
-    const filed = ((state.raw && state.raw.master && state.raw.master.backlog) || {}).ideas || [];
-    for (const r of filed) rows.push(h('li', null, badge('plain', 'Filed ' + r.date), ' ', r.text, h('span', { class: 'muted' }, ' · the next /refine makes it an item')));
-    if (rows.length) box.append(h('ul', { class: 'idea-list' }, rows));
+    const list = ideaCards();
+    if (list.length) box.append(h('h3', { class: 'idea-list-title' }, 'Sent ideas'), h('ul', { class: 'idea-list' }, list));
     return box;
+  }
+
+  // BL-077: every sent idea is a card of its own: two lines (tap for all), when, its state; Edit and Delete until /refine takes it
+  const ideaTexts = new Map();   // inbox file -> its idea, read from GitHub (ideas sent from another device)
+  const ideaOpen = new Set();    // cards shown in full
+  const ideaNotes = new Map();   // inbox file -> what happened to it ("Filed by /refine as it was")
+  const ideaErrors = new Map();  // inbox file -> why Delete did not work
+  let ideaEdit = null;           // { file, text } while one is being changed
+  const shortTime = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : ''; };
+  function ideaCards() {
+    const m = (state.raw && state.raw.master) || {};
+    const inbox = (m.inbox || []).filter((n) => n.includes('-IDEA-'));
+    const cards = [];
+    const mine = state.outbox.filter((x) => x.type === 'idea');
+    for (const a of mine) {
+      const label = a.state === 'sent' ? 'Waiting for /refine' : a.error ? 'Not sent' : 'Waiting for a connection';
+      cards.push(ideaCard({ file: a.file, text: a.body.text, at: a.body.at, label, tone: a.error ? 'critical' : 'pending', error: a.error, action: a, editable: true }));
+    }
+    const own = new Set(mine.map((a) => a.file));
+    for (const name of inbox.filter((n) => !own.has(n))) {
+      const got = ideaTexts.get(name);
+      if (got === undefined) readOther(name);
+      if (got === null) continue; // gone: /refine took it
+      cards.push(ideaCard({ file: name, text: got ? got.text : 'Loading\u2026', at: got ? got.at : null, label: 'Waiting for /refine', tone: 'pending', other: true, editable: !!got }));
+    }
+    for (const [file, note] of ideaNotes) if (!own.has(file) && (ideaTexts.get(file) === null || !inbox.includes(file))) cards.push(h('li', { class: 'idea-card', 'data-file': file }, h('p', { class: 'muted' }, note)));
+    for (const r of (m.backlog || {}).ideas || []) {
+      const item = /BL-\d+/.exec(r.item || '');
+      cards.push(ideaCard({ file: null, text: r.text, at: r.date, label: item ? `Filed as ${item[0]}` : 'Filed; the next /refine makes it an item', tone: 'plain', editable: false }));
+    }
+    return cards;
+  }
+  async function readOther(name) {
+    ideaTexts.set(name, false);
+    try {
+      const f = await GitHub.readIdea(state.token, name);
+      ideaTexts.set(name, f ? { text: String(f.body.text || ''), at: f.body.at || null } : null);
+    } catch (e) { ideaTexts.delete(name); return; }
+    refreshIdeas();
+  }
+  function refreshIdeas() {
+    const panel = $('idea-panel');
+    if (panel.hidden || (document.activeElement && document.activeElement.closest && document.activeElement.closest('#idea-panel textarea'))) return;
+    const old = panel.querySelector('.idea-list');
+    const list = ideaCards();
+    if (old) old.replaceChildren(...list);
+    else if (list.length) { const box = panel.querySelector('#ideas'); if (box) box.append(h('h3', { class: 'idea-list-title' }, 'Sent ideas'), h('ul', { class: 'idea-list' }, list)); }
+  }
+  function ideaCard(x) {
+    const li = h('li', { class: 'idea-card', 'data-file': x.file });
+    if (ideaEdit && ideaEdit.file === x.file) {
+      const area = h('textarea', { rows: 4, 'aria-label': 'Change the idea' }); area.value = ideaEdit.text;
+      area.addEventListener('input', () => { ideaEdit.text = area.value; save.disabled = !area.value.trim(); });
+      const save = h('button', { type: 'button', class: 'primary' }, 'Save');
+      save.addEventListener('click', () => changeIdea(x, area.value.trim()));
+      const cancel = h('button', { type: 'button', onclick: () => { ideaEdit = null; refreshIdeasNow(); } }, 'Cancel');
+      li.append(area, h('div', { class: 'q-buttons' }, save, cancel));
+      if (ideaEdit.error) li.append(h('p', { class: 'form-error' }, ideaEdit.error));
+      return li;
+    }
+    const full = ideaOpen.has(x.file || x.text);
+    const text = h('p', { class: 'idea-text' + (full ? ' full' : ''), title: full ? null : 'Tap to see all' }, x.text);
+    text.addEventListener('click', () => { const k = x.file || x.text; if (ideaOpen.has(k)) ideaOpen.delete(k); else ideaOpen.add(k); text.classList.toggle('full'); });
+    li.append(text, h('div', { class: 'idea-meta' }, badge(x.tone, x.label), x.at ? h('span', { class: 'muted' }, shortTime(x.at)) : null, x.other ? h('span', { class: 'muted' }, 'from another device') : null));
+    if (x.error) {
+      const retry = h('button', { type: 'button' }, 'Send again');
+      retry.addEventListener('click', () => { x.action.error = null; saveOutbox(); flush(); });
+      li.append(h('div', { class: 'q-actions' }, h('span', { class: 'form-error' }, x.error), retry));
+    }
+    if (ideaErrors.has(x.file)) li.append(h('p', { class: 'form-error' }, ideaErrors.get(x.file)));
+    if (x.editable && x.file) {
+      li.append(h('div', { class: 'q-actions idea-actions' },
+        h('button', { type: 'button', onclick: () => { ideaEdit = { file: x.file, text: x.text }; refreshIdeasNow(); const t = document.querySelector('#idea-panel .idea-card textarea'); if (t) t.focus(); } }, 'Edit'),
+        confirmButton('Delete', 'Tap again: delete', () => changeIdea(x, null))));
+    }
+    return li;
+  }
+  function refreshIdeasNow() { const old = $('idea-panel').querySelector('.idea-list'); if (old) old.replaceChildren(...ideaCards()); }
+  // Save (text) or Delete (null): a queued idea changes on this device; a sent one changes its file in the inbox
+  async function changeIdea(x, text) {
+    const a = x.action;
+    if (a && a.state === 'queued') {
+      if (text === null) state.outbox = state.outbox.filter((y) => y !== a); else a.body.text = text;
+      saveOutbox(); ideaEdit = null; refreshIdeasNow(); return;
+    }
+    ideaErrors.delete(x.file);
+    try {
+      const r = await GitHub.changeIdea(state.token, x.file, text);
+      if (r === 'filed') ideaNotes.set(x.file, '/refine had already taken this idea; it is filed as it was.');
+      else if (r === 'deleted') ideaNotes.set(x.file, 'Idea deleted.');
+      if (r === 'saved') { if (a) a.body.text = text; ideaTexts.set(x.file, { text, at: (ideaTexts.get(x.file) || {}).at || x.at }); }
+      if (r !== 'saved' && a) state.outbox = state.outbox.filter((y) => y !== a);
+      if (r !== 'saved') ideaTexts.set(x.file, null);
+      saveOutbox(); ideaEdit = null;
+    } catch (e) {
+      if (ideaEdit) ideaEdit.error = e.offline ? 'No connection to GitHub; try again when online.' : e.message;
+      else ideaErrors.set(x.file, e.offline ? 'No connection to GitHub; try again when online.' : e.message);
+    }
+    refreshIdeasNow();
   }
 
   const api = ServerPage.connect(GitHub, () => state.token);

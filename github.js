@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.12.0 */
+/* factory-dashboard-v1.13.0 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.
@@ -160,6 +160,40 @@
     return { master, branches };
   }
 
+  // BL-077: a sent idea can be read, changed or taken back while it waits in the inbox; once /refine took it, it is gone
+  function unbase64(b64) {
+    const bin = atob(String(b64 || '').replace(/\s/g, ''));
+    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  }
+  async function readIdea(token, name) {
+    const f = await client(token).get(`/repos/${REPO}/contents/${INBOX}/${name}?ref=${BASE}`);
+    if (!f || !f.content) return null; // taken by /refine
+    try { return { body: JSON.parse(unbase64(f.content)), sha: f.sha }; } catch (e) { return null; }
+  }
+  // 'saved' / 'deleted', or 'filed' when /refine took the file in the meantime: nothing is lost, it is filed as it was
+  async function changeIdea(token, name, text) {
+    const gh = client(token), path = `/repos/${REPO}/contents/${INBOX}/${name}`;
+    for (let attempt = 0; ; attempt++) {
+      const now = await readIdea(token, name);
+      if (!now) return 'filed';
+      const body = text === null
+        ? { message: 'BL-000 Dashboard: idea taken back', sha: now.sha, branch: BASE }
+        : { message: 'BL-000 Dashboard: idea changed', sha: now.sha, branch: BASE,
+            content: base64(JSON.stringify({ ...now.body, text, edited: new Date().toISOString() }, null, 1) + '\n') };
+      try {
+        await gh.get(path, false, text === null ? 'DELETE' : 'PUT', body);
+        return text === null ? 'deleted' : 'saved';
+      } catch (e) {
+        const busy = e.status === 409 || e.status === 422;
+        if (!busy && !(e instanceof WriteError)) throw e;
+        if (!(await readIdea(token, name))) return 'filed'; // /refine took it while we wrote
+        if (!busy) throw e; // the token can only read
+        if (attempt >= RETRY_MS.length) throw new Error('GitHub was busy; try again.');
+        await wait(RETRY_MS[attempt]);
+      }
+    }
+  }
+
   // BL-072: /refine on GitHub Actions, started only by the owner's press. The token needs Actions: Read and write.
   const REFINE = `/repos/${REPO}/actions/workflows/refine.yml`;
   async function startRefine(token) {
@@ -188,5 +222,5 @@
       steps: job ? (job.steps || []).map((x) => ({ name: x.name, status: x.status, conclusion: x.conclusion })) : [], report };
   }
 
-  root.GitHub = { REPO, BASE, RELEASE, AuthError, AccessError, WriteError, checkToken, readJson, load, sendAction, startRefine, refineState };
+  root.GitHub = { REPO, BASE, RELEASE, AuthError, AccessError, WriteError, checkToken, readJson, load, sendAction, startRefine, refineState, readIdea, changeIdea };
 })(window);

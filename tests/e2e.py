@@ -124,13 +124,27 @@ def answer(route):
             status = mock['conflicts'].pop(0)
             if status == 422: mock['files'].add(name)
             return send(status, {'message': 'conflict' if status == 409 else 'Invalid request. "sha" wasn\'t supplied.'})
-        mock['files'].add(name)
         body = json.loads(req.post_data)
-        mock['puts'].append({'name': path.rsplit('/', 1)[1], 'message': body['message'], 'branch': body['branch'],
-                             'file': json.loads(base64.b64decode(body['content']).decode('utf-8'))})
+        fd = mock.setdefault('filedata', {})
+        if 'sha' in body:  # BL-077: a change of a file that must still be there, in the version that was read
+            if name not in fd: return send(404, {'message': 'Not Found'})
+            if body['sha'] != fd[name]['sha']: return send(409, {'message': 'conflict'})
+        mock['files'].add(name)
+        f = json.loads(base64.b64decode(body['content']).decode('utf-8'))
+        mock['puts'].append({'name': path.rsplit('/', 1)[1], 'message': body['message'], 'branch': body['branch'], 'file': f, 'sha': body.get('sha')})
+        fd[name] = {'file': f, 'sha': 's%d' % len(mock['puts'])}
         return send(201, {'content': {'name': path.rsplit('/', 1)[1]}, 'commit': {'sha': 'c%d' % len(mock['puts'])}})
+    if req.method == 'DELETE' and path.startswith(base + '/contents/docs/backlog/inbox/'):
+        if verdict == 'read': return send(403, {'message': 'Resource not accessible by personal access token'})
+        name = path.rsplit('/', 1)[1]; body = json.loads(req.post_data); fd = mock.setdefault('filedata', {})
+        if name not in fd: return send(404, {'message': 'Not Found'})
+        if body.get('sha') != fd[name]['sha']: return send(409, {'message': 'conflict'})
+        del fd[name]; mock['files'].discard(name); mock.setdefault('deletes', []).append({'name': name, 'message': body['message']})
+        return send(200, {'commit': {'sha': 'd%d' % len(mock['deletes'])}})
     if req.method == 'GET' and path.startswith(base + '/contents/docs/backlog/inbox/'):
-        name = path.rsplit('/', 1)[1]
+        name = path.rsplit('/', 1)[1]; fd = mock.get('filedata', {})
+        if name in fd:
+            return send(200, {'name': name, 'type': 'file', 'sha': fd[name]['sha'], 'content': base64.b64encode(json.dumps(fd[name]['file']).encode('utf-8')).decode('ascii')})
         return send(200, {'name': name, 'type': 'file'}) if name in mock['files'] else send(404, {'message': 'Not Found'})
     # BL-072: /refine as a workflow, started only by a press
     rf = mock.setdefault('refine', {'runs': [], 'dispatches': 0})
@@ -680,19 +694,50 @@ def run_actions(b):
     check('an idea cannot be sent empty', send.is_disabled())
     page.fill('#ideas textarea', 'Темна тема | для ночі\nі більший шрифт')
     page.click('#ideas button:has-text("Send")')
-    page.wait_for_function("document.querySelector('#ideas').textContent.includes('Sent; the next /refine files it')")
-    put = mock['puts'][-1]
+    page.wait_for_function("document.querySelector('#ideas').textContent.includes('Waiting for /refine')")
+    put = mock['puts'][-1]; first = put['name']
     check('an idea is a new file in the inbox, word for word', re.fullmatch(r'\d{8}T\d{6}Z-IDEA-[0-9a-f]{6}\.json', put['name']) and put['file'] == {**put['file'], 'schema': 1, 'type': 'idea', 'text': 'Темна тема | для ночі\nі більший шрифт'} and 'question' not in put['file'] and put['message'] == 'BL-000 Dashboard: new idea', put)
-    check('the idea is listed as sent, with its text', 'Темна тема | для ночі' in page.inner_text('#ideas') and page.locator('#ideas textarea').count() == 0)
-    # The agent run took the file and filed the idea in INTAKE.md
-    filed = copy.deepcopy(repo['contents']['m8']); filed['ideas'] = [{'date': '2026-12-19', 'text': 'Темна тема | для ночі\nі більший шрифт', 'item': '-', 'result': 'to process'}]
+    check('the idea is listed as sent, with its text', 'Темна тема | для ночі' in page.inner_text('#ideas') and page.locator('#ideas > .q-form textarea').count() == 0)
+    # BL-077: each sent idea is a card of its own: two lines (tap for all), when, its state
+    c = page.locator(f'#ideas .idea-card[data-file="{first}"]')
+    check('BL-077 a sent idea is a card of its own with its time and state', c.count() == 1 and 'Waiting for /refine' in c.inner_text() and 'Dec 19' in c.inner_text() and c.locator('.idea-text:not(.full)').count() == 1, c.inner_text() if c.count() else '')
+    c.locator('.idea-text').click()
+    check('BL-077 a tap shows all of its text', c.locator('.idea-text.full').count() == 1)
+    # Edit: the same file in the inbox gets the new text
+    c.locator('button', has_text='Edit').click()
+    check('BL-077 Edit opens the text of the idea', c.locator('textarea').input_value() == 'Темна тема | для ночі\nі більший шрифт')
+    c.locator('textarea').fill('Темна тема для ночі'); c.locator('button', has_text='Save').click()
+    page.wait_for_function(f"document.querySelector('#ideas .idea-card[data-file=\"{first}\"] .idea-text') && document.querySelector('#ideas .idea-card[data-file=\"{first}\"] .idea-text').textContent === 'Темна тема для ночі'")
+    put = mock['puts'][-1]
+    check('BL-077 Save writes the same file again with the new text, so /refine sees only that', put['name'] == first and put['sha'] and put['file']['text'] == 'Темна тема для ночі' and put['file']['type'] == 'idea' and put['message'] == 'BL-000 Dashboard: idea changed' and mock['filedata'][first]['file']['text'] == 'Темна тема для ночі', put)
+    # Delete: the file leaves the inbox
+    page.fill('#ideas > .q-form textarea', 'Second idea') if page.locator('#ideas > .q-form textarea').count() else (page.click('#ideas .add-idea'), page.fill('#ideas > .q-form textarea', 'Second idea'))
+    page.click('#ideas > .q-form button:has-text("Send")'); page.wait_for_function("document.querySelectorAll('#ideas .idea-card').length === 2 && document.querySelector('#ideas').textContent.split('Waiting for /refine').length === 3")
+    second = mock['puts'][-1]['name']; c2 = page.locator(f'#ideas .idea-card[data-file="{second}"]')
+    c2.locator('button', has_text='Delete').click(); c2.locator('button', has_text='Tap again').click()
+    page.wait_for_function("document.querySelector('#ideas').textContent.includes('Idea deleted.')")
+    check('BL-077 Delete takes the idea out of the inbox', [d['name'] for d in mock.get('deletes', [])] == [second] and second not in mock['filedata'] and 'Second idea' not in page.inner_text('#ideas'), mock.get('deletes'))
+    # /refine took an idea while it was being changed: nothing is lost, it is filed as it was
+    page.click('#ideas .add-idea'); page.fill('#ideas > .q-form textarea', 'Third idea'); page.click('#ideas > .q-form button:has-text("Send")')
+    page.wait_for_function("document.querySelector('#ideas').textContent.includes('Third idea')"); page.wait_for_timeout(100)
+    third = mock['puts'][-1]['name']; c3 = page.locator(f'#ideas .idea-card[data-file="{third}"]')
+    c3.locator('button', has_text='Edit').click(); c3.locator('textarea').fill('Third idea, changed')
+    del mock['filedata'][third]; puts = len(mock['puts'])
+    c3.locator('button', has_text='Save').click(); page.wait_for_function("document.querySelector('#ideas').textContent.includes('already taken')")
+    check('BL-077 an idea /refine took in the meantime is not changed: the card says it was filed as it was', len(mock['puts']) == puts and 'filed as it was' in page.inner_text('#ideas'))
+    # The agent run took the files and filed the first idea in INTAKE.md
+    filed = copy.deepcopy(repo['contents']['m8']); filed['ideas'] = [{'date': '2026-12-19', 'text': 'Темна тема для ночі', 'item': '-', 'result': 'to process'}, {'date': '2026-12-18', 'text': 'Older idea', 'item': 'BL-042', 'result': 'BL-042'}]
     repo['branches']['master'] = 'm9'
-    repo['commits']['m9'] = [commit('m9', '2026-12-19T12:05:00Z', 'BL-000 Inbox: 1 idea filed'), commit('c%d' % len(mock['puts']), '2026-12-19T12:02:00Z', 'BL-000 Dashboard: new idea')] + repo['commits']['m8']
-    repo['contents']['m9'] = filed; repo['inbox']['m9'] = ['20261219T120500Z-IDEA-0a0b0c.json']
-    page.click('#refresh'); page.wait_for_function("document.querySelector('#ideas').textContent.includes('Filed')")
+    repo['commits']['m9'] = [commit('m9', '2026-12-19T12:05:00Z', 'BL-000 Inbox: 1 idea filed')] + [commit('c%d' % k, '2026-12-19T12:02:00Z', 'BL-000 Dashboard: new idea') for k in range(1, len(mock['puts']) + 1)] + repo['commits']['m8']
+    other = '20261219T120500Z-IDEA-0a0b0c.json'
+    mock['filedata'][other] = {'file': {'schema': 1, 'type': 'idea', 'text': 'From the <b>phone</b>', 'at': '2026-12-19T11:00:00Z'}, 'sha': 'o1'}
+    repo['contents']['m9'] = filed; repo['inbox']['m9'] = [other]
+    page.click('#refresh'); page.wait_for_function("document.querySelector('#ideas').textContent.includes('Filed') && document.querySelector('#ideas').textContent.includes('From the')")
     text = page.inner_text('#ideas')
-    check('a filed idea is shown until it becomes an item, and the device forgets its copy', 'Filed 2026-12-19' in text and 'Sent; the next' not in text, text)
-    check('an idea sent from another device is counted', '1 idea from another device' in text, text)
+    check('a filed idea is shown until it becomes an item, and the device forgets its copy', 'Filed; the next /refine makes it an item' in text and first not in page.evaluate("localStorage.getItem('idp_factory_dashboard_outbox_v1')"), text)
+    check('BL-077 a filed idea names its item and cannot be edited', 'Filed as BL-042' in text and page.locator('#ideas .idea-card', has_text='Older idea').locator('button').count() == 0, text)
+    oc = page.locator(f'#ideas .idea-card[data-file="{other}"]')
+    check('BL-077 an idea sent from another device shows its text, as text, and can be edited too', oc.count() == 1 and 'From the <b>phone</b>' in oc.inner_text() and 'from another device' in oc.inner_text() and oc.locator('b').count() == 0 and oc.locator('button', has_text='Edit').count() == 1, oc.inner_text() if oc.count() else '')
     check('ideas are not counted as open points', page.inner_text('#count-waiting') == '5', page.inner_text('#count-waiting'))
     # BL-073: quick answers written by the agent are buttons; one tap answers
     labels = buttons(page, 'Q-013').locator('button').all_inner_texts()
