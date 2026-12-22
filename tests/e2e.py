@@ -258,8 +258,13 @@ def card(page, iid): return page.locator(f'#conveyor .card[data-id="{iid}"]')
 def column_ids(page, stage): return page.eval_on_selector_all(f'#conveyor .column[data-stage="{stage}"] .card', 'els => els.map(e => e.dataset.id)')
 
 
-def tab(page, name):  # opens a section the way a card does (BL-067), from wherever the page is
+def tab(page, name, unfold=True):  # opens a section the way a card does (BL-067), from wherever the page is
     page.evaluate('(n) => { location.hash = n; }', name); page.wait_for_timeout(50)
+    if name == 'waiting' and unfold: unfold_all(page)
+
+def unfold_all(page):  # BL-084: everything starts folded; the checks of the points unfold all, as the owner would, and it is kept
+    page.wait_for_timeout(100)
+    page.evaluate("document.querySelectorAll('#open-points details:not([open])').forEach((d) => { d.open = true; })"); page.wait_for_timeout(50)
 
 def run(b):
     # --- no token ---
@@ -618,14 +623,16 @@ def run_actions(b):
     looks = page.eval_on_selector_all('#open-points details, #sent-points', "ds => ds.map(d => [d.tagName, d.classList.contains('sent-box'), getComputedStyle(d).borderRadius])")
     check('BL-082 every group and every item is a folding block in the look of "Sent, waiting for /refine"', len(looks) >= 6 and all(t == 'DETAILS' and box for t, box, _ in looks), looks)
     I = '.point-group[data-group=question] .item-block[data-item=BL-006]'
-    check('BL-082 an item inside a group is open the first time, with its count', page.get_attribute(I, 'open') == '' and page.inner_text(I + ' > summary .group-count') == '2')
-    page.click(I + ' > summary', position={'x': 3, 'y': 6}); page.wait_for_timeout(50)
+    check('BL-082 an item inside a group shows its count', page.get_attribute(I, 'open') == '' and page.inner_text(I + ' > summary .group-count') == '2')
+    page.click(I + ' > summary .item-name'); page.wait_for_timeout(50)
     check('BL-082 a tap on an item\'s header folds it', page.get_attribute(I, 'open') is None and not page.is_visible(I + ' ol'))
     page.reload(); page.wait_for_selector('#open-points')
     check('BL-082 a folded item stays folded after a reload, the rest open', page.get_attribute(I, 'open') is None and page.get_attribute('.point-group[data-group=question]', 'open') == '' and page.is_visible('.point-group[data-group=verify] .item-block ol'))
-    page.click(I + ' > summary .item-link'); page.wait_for_selector('#details[open]')
-    check('BL-082 the item\'s name in its header opens its details, without folding it', 'BL-006' in page.inner_text('#details') and page.get_attribute(I, 'open') is None)
-    page.keyboard.press('Escape'); page.click(I + ' > summary', position={'x': 3, 'y': 6}); page.wait_for_timeout(50)
+    check('BL-084 a tap on the item\'s name folds and unfolds it, it opens no card', not page.is_visible('#details[open]'))
+    page.click(I + ' > summary .open-item'); page.wait_for_selector('#details[open]')
+    check('BL-084 the small icon at the right opens the item\'s card, without folding it', 'BL-006' in page.inner_text('#details') and page.get_attribute(I, 'open') is None
+          and page.get_attribute(I + ' .open-item', 'aria-label') == 'Open BL-006')
+    page.keyboard.press('Escape'); page.click(I + ' > summary .item-name'); page.wait_for_timeout(50)
     page.click('#sent-points summary')
     check('BL-071 points already sent are apart, folded, under "Sent, waiting for /refine"', 'Sent, waiting for /refine (1)' in page.inner_text('#sent-points summary') and page.locator('#open-points [data-q-row="Q-011"]').count() == 0)
     check('an action already in the inbox shows as being applied, without buttons', 'Sent; the next /refine applies it' in buttons(page, 'Q-011').inner_text() and buttons(page, 'Q-011').locator('button').count() == 0)
@@ -737,9 +744,9 @@ def run_actions(b):
     check('the idea is listed as sent, with its text', 'Темна тема | для ночі' in page.inner_text('#ideas') and page.locator('#ideas > .q-form textarea').count() == 0)
     # BL-077: each sent idea is a card of its own: two lines (tap for all), when, its state
     c = page.locator(f'#ideas .idea-card[data-file="{first}"]')
-    check('BL-077 a sent idea is a card of its own with its time and state', c.count() == 1 and 'Waiting for /refine' in c.inner_text() and 'Dec 19' in c.inner_text() and c.locator('.idea-text:not(.full)').count() == 1, c.inner_text() if c.count() else '')
-    c.locator('.idea-text').click()
-    check('BL-077 a tap shows all of its text', c.locator('.idea-text.full').count() == 1)
+    check('BL-077 a sent idea is a card of its own with its time and state', c.count() == 1 and 'Waiting for /refine' in c.inner_text() and 'Dec 19' in c.inner_text() and c.locator('.idea-text').count() == 1, c.inner_text() if c.count() else '')
+    h1, lines = c.locator('.idea-text').evaluate("e => [e.getBoundingClientRect().height, parseFloat(getComputedStyle(e).lineHeight)]")
+    check('BL-084 a sent idea shows its whole text, its lines kept, without a tap', c.locator('.idea-text').inner_text() == 'Темна тема | для ночі\nі більший шрифт' and h1 >= 1.9 * lines, (h1, lines))
     # Edit: the same file in the inbox gets the new text
     c.locator('button', has_text='Edit').click()
     check('BL-077 Edit opens the text of the idea', c.locator('textarea').input_value() == 'Темна тема | для ночі\nі більший шрифт')
@@ -843,17 +850,25 @@ def run_actions(b):
     mock['tokens']['readonly'] = 'read'
 
 
-def run_folding(b):  # BL-080: the first time, a group over 10 points starts folded; Decisions start open
+def run_folding(b):  # BL-080, BL-084: on a first visit everything is folded
     repo = actions_repo(); bk = repo['contents']['m7']
     bk['questions'] += [q(f'Q-{500 + k}', 'BL-002', 'verify', 'open', '2026-12-17', f'Extra check {k}') for k in range(11)]
     bk['questions'] += [q(f'Q-{600 + k}', 'BL-006', 'decision', 'open', '2026-12-17', f'Extra decision {k}') for k in range(11)]
     bk['questions'] += [q('Q-702', 'BL-005', 'verify', 'open', '2026-12-18', 'A check of a newer item'), q('Q-701', 'BL-005', 'verify', 'open', '2026-12-19', 'Its first check')]
     mock['repo'] = repo
     ctx, page, errors = open_page(b, token='good')
-    tab(page, 'waiting'); page.wait_for_selector('#open-points')
-    check('BL-080 the first time a group over 10 points is folded, Decisions stay open, smaller groups open',
-          not page.is_visible('.point-group[data-group=verify] ol') and page.is_visible('.point-group[data-group=decision] ol') and page.is_visible('.point-group[data-group=question] ol')
-          and page.inner_text('.point-group[data-group=verify] .group-count') == '15')
+    tab(page, 'waiting', unfold=False); page.wait_for_selector('#open-points')
+    check('BL-084 on a first visit every group and every item block is folded', page.locator('#open-points details').count() >= 8 and page.locator('#open-points details[open]').count() == 0
+          and not page.is_visible('#open-points ol') and page.inner_text('.point-group[data-group=verify] > summary .group-count') == '15')
+    page.click('.point-group[data-group=question] > summary'); page.wait_for_timeout(50)
+    I = '.point-group[data-group=question] .item-block'
+    check('BL-084 an unfolded group shows its items folded', page.locator(I).count() >= 1 and page.locator(I + '[open]').count() == 0 and page.is_visible(I + ' > summary'))
+    page.click(I + ' > summary'); page.wait_for_timeout(50)
+    check('BL-084 a tap anywhere on an item header unfolds it and opens no card', page.get_attribute(I, 'open') == '' and page.is_visible(I + ' ol') and not page.is_visible('#details[open]'))
+    page.reload(); page.wait_for_selector('#open-points')
+    check('BL-084 what was unfolded stays so after a reload; the rest stays folded', page.get_attribute(I, 'open') == '' and page.get_attribute('.point-group[data-group=question]', 'open') == ''
+          and page.get_attribute('.point-group[data-group=decision]', 'open') is None)
+    unfold_all(page)
     # BL-081: points kept together by their item, the newest item first; a sort switch kept on this device
     page.click('#group-chips .chip[data-group=verify]')
     blocks = page.eval_on_selector_all('.point-group[data-group=verify] .item-block', "bs => bs.map(b => [b.dataset.item, b.querySelector('.item-head').textContent, [...b.querySelectorAll('[data-q-row]')].map(r => r.dataset.qRow)])")
