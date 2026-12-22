@@ -830,12 +830,24 @@ def run_folding(b):  # BL-080: the first time, a group over 10 points starts fol
     repo = actions_repo(); bk = repo['contents']['m7']
     bk['questions'] += [q(f'Q-{500 + k}', 'BL-002', 'verify', 'open', '2026-12-17', f'Extra check {k}') for k in range(11)]
     bk['questions'] += [q(f'Q-{600 + k}', 'BL-006', 'decision', 'open', '2026-12-17', f'Extra decision {k}') for k in range(11)]
+    bk['questions'] += [q('Q-702', 'BL-005', 'verify', 'open', '2026-12-18', 'A check of a newer item'), q('Q-701', 'BL-005', 'verify', 'open', '2026-12-19', 'Its first check')]
     mock['repo'] = repo
     ctx, page, errors = open_page(b, token='good')
     tab(page, 'waiting'); page.wait_for_selector('#open-points')
     check('BL-080 the first time a group over 10 points is folded, Decisions stay open, smaller groups open',
           not page.is_visible('.point-group[data-group=verify] ol') and page.is_visible('.point-group[data-group=decision] ol') and page.is_visible('.point-group[data-group=question] ol')
-          and page.inner_text('.point-group[data-group=verify] .group-count') == '13')
+          and page.inner_text('.point-group[data-group=verify] .group-count') == '15')
+    # BL-081: points kept together by their item, the newest item first; a sort switch kept on this device
+    page.click('#group-chips .chip[data-group=verify]')
+    blocks = page.eval_on_selector_all('.point-group[data-group=verify] .item-block', "bs => bs.map(b => [b.dataset.item, b.querySelector('.item-head').textContent, [...b.querySelectorAll('[data-q-row]')].map(r => r.dataset.qRow)])")
+    check('BL-081 by default the points of one item are together, in their order, the newest item first, with its heading',
+          [b[0] for b in blocks] == ['BL-005', 'BL-002'] and blocks[0][2] == ['Q-701', 'Q-702'] and blocks[0][1].startswith('BL-005 ') and blocks[1][2][:3] == ['Q-002', 'Q-010', 'Q-500'], blocks)
+    page.select_option('#waiting-sort', 'oldest-item')
+    check('BL-081 Oldest item first turns the items around', page.eval_on_selector_all('.point-group[data-group=verify] .item-block', 'bs => bs.map(b => b.dataset.item)') == ['BL-002', 'BL-005'])
+    page.select_option('#waiting-sort', 'oldest-question'); page.reload(); page.wait_for_selector('#open-points')
+    rows = page.eval_on_selector_all('.point-group[data-group=verify] [data-q-row]', 'rs => rs.map(r => r.dataset.qRow)')
+    check('BL-081 Oldest question first is the old order without item headings, and the choice is kept after a reload',
+          page.input_value('#waiting-sort') == 'oldest-question' and page.locator('#open-points .item-head').count() == 0 and rows[0] == 'Q-002' and rows.index('Q-702') < rows.index('Q-701'), rows)
     check('BL-080 no script errors', not errors, errors)
     ctx.close()
 

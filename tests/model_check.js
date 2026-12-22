@@ -141,10 +141,23 @@ check('after: a dependency built or in Owner check, not done', M.after(needs, de
 {
   const pts = [{ id: 'Q-5', kind: 'verify', ageDays: 1 }, { id: 'Q-1', kind: 'question', ageDays: 2 }, { id: 'Q-3', kind: 'decision', ageDays: 0 },
     { id: 'Q-2', kind: 'question', ageDays: 9 }, { id: 'Q-4', kind: 'verify', ageDays: 5 }, { id: 'Q-6', kind: 'odd', ageDays: 1 }];
-  const g = M.groupWaiting(pts);
+  const g = M.groupWaiting(pts, 'oldest-question');
   check('BL-078 groups in order Decisions, Questions, Actions, Checks; an empty group is left out', g.map((x) => x.title).join() === 'Decisions,Questions,Checks', g.map((x) => x.title));
   check('BL-078 inside a group the oldest first', g[1].points.map((p) => p.id).join() === 'Q-2,Q-1,Q-6' && g[2].points.map((p) => p.id).join() === 'Q-4,Q-5', g.map((x) => x.points.map((p) => p.id)));
   check('BL-078 every point is in exactly one group', g.reduce((n, x) => n + x.points.length, 0) === pts.length);
+}
+
+{
+  const items = [{ id: 'BL-010', created: '2026-12-10', title: 'Old' }, { id: 'BL-020', created: '2026-12-20', title: 'New' }, { id: 'BL-015', created: '2026-12-20', title: 'Same day' }];
+  const pts = [{ id: 'Q-30', kind: 'verify', item: 'BL-010', ageDays: 9 }, { id: 'Q-12', kind: 'verify', item: 'BL-020', ageDays: 1 },
+    { id: 'Q-9', kind: 'verify', item: 'BL-020', ageDays: 1 }, { id: 'Q-40', kind: 'verify', item: 'GENERAL', ageDays: 3 }, { id: 'Q-50', kind: 'verify', item: 'BL-015', ageDays: 0 }];
+  const g = M.groupWaiting(pts, 'newest-item', items)[0];
+  check('BL-081 by default the newest item first; its points together, by number; points of no item last',
+    g.blocks.map((b) => b.item).join() === 'BL-020,BL-015,BL-010,GENERAL' && g.points.map((p) => p.id).join() === 'Q-9,Q-12,Q-50,Q-30,Q-40' && g.blocks[0].title === 'New', g.blocks.map((b) => b.item));
+  const o = M.groupWaiting(pts, 'oldest-item', items)[0];
+  check('BL-081 oldest item first, its points still together', o.blocks.map((b) => b.item).join() === 'BL-010,BL-015,BL-020,GENERAL', o.blocks.map((b) => b.item));
+  const q = M.groupWaiting(pts, 'oldest-question', items)[0];
+  check('BL-081 oldest question first: no item blocks, the old order', q.blocks === null && q.points.map((p) => p.id).join() === 'Q-30,Q-40,Q-12,Q-9,Q-50', q.points.map((p) => p.id));
 }
 
 console.log(`${passed}/${total} checks passed`);
