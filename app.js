@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.14.0 */
+/* factory-dashboard-v1.15.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.14.0';
+  const VERSION = '1.15.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -183,7 +183,9 @@
     if (q.kind === 'verify') {
       if (draft) box.append(textForm(q, 'fail', 'Feedback', 'What did not work? Your words go into the item as they are.', (t) => act(q, 'check', 'fail', t)));
       else box.append(confirmButton('OK', 'Tap again: it works', () => act(q, 'check', 'pass', '')),
-        h('button', { type: 'button', onclick: () => open('fail') }, 'Feedback'));
+        h('button', { type: 'button', onclick: () => open('fail') }, 'Feedback'),
+        // BL-079: the owner hands the check to the agent; /refine checks it itself and writes what it saw
+        confirmButton('Leave it to the agent', 'Tap again: the agent checks it', () => act(q, 'check', 'agent', '')));
     } else {
       if (draft) box.append(textForm(q, 'answer', 'Answer', 'Your answer, in your own words.', (t) => act(q, 'answer', null, t)));
       else {
