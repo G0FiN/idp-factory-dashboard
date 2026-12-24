@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.25.1 */
+/* factory-dashboard-v1.25.2 */
 // Reads idp-tracker through the GitHub API with the owner's token. Never sends the token anywhere else.
 // Content for one commit never changes, so everything is kept by commit: a refresh costs one request
 // (the list of branches) plus only what is new.
@@ -219,7 +219,7 @@
     if (run.status === 'completed') { // a report that cannot be read never hides that the run ended
       try { report = await gh.get(`/repos/${REPO}/contents/${REPORTS}/${run.id}-${run.run_attempt || 1}.md?ref=${REPORTS}`, true); } catch (e) { report = null; }
     }
-    return { run: { id: run.id, status: run.status, conclusion: run.conclusion, created: run.created_at, started: run.run_started_at, url: run.html_url },
+    return { run: { id: run.id, status: run.status, conclusion: run.conclusion, created: run.created_at, started: run.run_started_at, ended: run.status === 'completed' ? run.updated_at : null, url: run.html_url },
       steps: job ? (job.steps || []).map((x) => ({ name: x.name, status: x.status, conclusion: x.conclusion })) : [], report };
   }
   const startRefine = (token) => startRun(token, 'refine');

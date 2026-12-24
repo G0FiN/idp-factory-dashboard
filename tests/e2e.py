@@ -977,8 +977,8 @@ def run_work_release(b):  # BL-085: Work on top of Queue, Release on top of Read
     run = w['runs'][-1]; run.update(status='completed', conclusion='success', report='Built BL-003.\n<b>x</b>')
     run['steps'] = [{'name': 'Run /work', 'status': 'completed', 'conclusion': 'success'}]
     tab(page, 'conveyor'); page.clock.run_for(6000); page.wait_for_selector('#work-report', state='attached')
-    page.click('#work-box .run-report summary')
-    check('BL-085 at the end its report, folded, as text', page.inner_text('#work-report') == 'Built BL-003.\n<b>x</b>' and page.locator('#work-report b').count() == 0 and page.get_attribute('#work-link', 'href') == run['html_url'])
+    page.click('#work-box .run-report summary'); page.wait_for_selector('#work-report .report-body')
+    check('BL-085 at the end its report, folded, as text', page.inner_text('#work-report .report-body') == 'Built BL-003.\n<b>x</b>' and page.locator('#work-report b').count() == 0 and page.get_attribute('#work-link', 'href') == run['html_url'])
     tab(page, 'waiting'); page.wait_for_selector('#refine-btn')
     check('BL-085 after it ended Refine works again', not page.is_disabled('#refine-btn'))
     # something Ready for release: Release starts /release
@@ -992,6 +992,15 @@ def run_work_release(b):  # BL-085: Work on top of Queue, Release on top of Read
     check('BL-085 no script errors', not errors, errors)
     ctx.close()
 
+
+REPORT = '''Applied 3 answers, see [the dashboard](https://example.com/d).
+<b>BL-090</b> planned.
+
+**What needs you:**
+- **Q-371 (BL-089):** one item <img src=x>
+- [bad](javascript:alert(1))
+
+**Next for `/work`:** nothing.'''
 
 def run_refine(b):
     mock['repo'] = actions_repo(); mock['refine'] = {'runs': [], 'dispatches': 0}
@@ -1018,11 +1027,20 @@ def run_refine(b):
                     [('Check out master', 'completed'), ('Install Claude Code', 'completed'), ('Run /refine', 'in_progress'), ('Report', 'queued')]]
     page.clock.run_for(3 * 60000 + 5000); page.wait_for_function("document.querySelector('#refine-bar').getAttribute('aria-valuenow') === '50'")
     check('BL-072 the bar moves by the run\'s steps and shows the step and the minutes', 'Running: Run /refine' in page.inner_text('#refine-status') and '3 minutes' in page.inner_text('#refine-status'), page.inner_text('#refine-status'))
-    run['status'] = 'completed'; run['conclusion'] = 'success'; run['report'] = 'Applied 3 answers.\n<b>BL-090</b> planned.'
+    run['status'] = 'completed'; run['conclusion'] = 'success'; run['report'] = REPORT; run['updated_at'] = page.evaluate('new Date(Date.now() - 60000).toISOString()')
     for st in run['steps']: st['status'] = 'completed'
     page.clock.run_for(6000); page.wait_for_selector('#refine-report')
-    check('BL-072 at the end the short report, as text, never HTML', page.inner_text('#refine-report') == 'Applied 3 answers.\n<b>BL-090</b> planned.' and page.locator('#refine-report b').count() == 0, page.inner_text('#refine-report'))
-    check('BL-072 and a link to the run', page.get_attribute('#refine-link', 'href') == run['html_url'] and page.get_attribute('#refine-bar', 'aria-valuenow') == '100')
+    check('BL-072 at the end one line says how it went, when and how long; the bar is gone', all(w in page.inner_text('#refine-status') for w in ('Finished 1 min ago', 'took 2 minutes', 'Open the run')) and page.locator('#refine-bar').count() == 0, page.inner_text('#refine-status'))
+    check('BL-072 the report opens with its first paragraph, the rest is folded', page.inner_text('#refine-report > p') == 'Applied 3 answers, see the dashboard.\n<b>BL-090</b> planned.' and not page.locator('#refine-report .report-body').is_visible(), page.inner_text('#refine-report'))
+    page.click('#refine-report summary'); page.wait_for_selector('#refine-report .report-body')
+    body = page.inner_text('#refine-report .report-body')
+    check('BL-072 Markdown is shown formatted: headings, lists, bold, code; no marks left', not re.search(r'\*\*|`', page.inner_text('#refine-report')) and page.locator('#refine-report .report-head').count() == 1
+          and page.locator('#refine-report li').count() == 2 and page.inner_text('#refine-report li strong') == 'Q-371 (BL-089):' and page.inner_text('#refine-report code') == '/work', body)
+    check('BL-072 the report is text and never HTML; only https links become links', page.locator('#refine-report b, #refine-report img').count() == 0 and '<img src=x>' in body and '[bad](javascript:alert(1))' in body
+          and page.eval_on_selector_all('#refine-report a', 'els => els.map(e => e.href)') == ['https://example.com/d'], body)
+    page.click('#refresh'); page.wait_for_timeout(200)
+    check('BL-072 the unfolded report stays open after a refresh', page.locator('#refine-report .report-body').is_visible())
+    check('BL-072 and a link to the run', page.get_attribute('#refine-link', 'href') == run['html_url'])
     check('BL-072 after it ended the button works again', not page.is_disabled('#refine-btn') and 'Refine (' in page.inner_text('#refine-btn'))
     # Q-316: a report that GitHub refuses never hides that the run ended
     mock['report_status'] = 403
@@ -1030,7 +1048,7 @@ def run_refine(b):
     page.clock.run_for(6000); page.wait_for_selector('#refine-bar')
     rf['runs'][-1].update(status='completed', conclusion='success', report='hidden')
     page.clock.run_for(6000); page.wait_for_selector('#refine-no-report')
-    check('BL-072 a refused report (403): the run still ends, the button works, no error', not page.is_disabled('#refine-btn') and 'finished' in page.inner_text('#refine-status')
+    check('BL-072 a refused report (403): the run still ends, the button works, no error', not page.is_disabled('#refine-btn') and 'Finished' in page.inner_text('#refine-status')
           and page.locator('#refine-error').count() == 0 and page.get_attribute('#refine-link', 'href') == rf['runs'][-1]['html_url'], page.inner_text('#refine-box'))
     check('BL-072 the annotations of a run, closed to every fine-grained token, are never asked', not any('/check-runs/' in u for u in mock['requests']))
     mock['report_status'] = None
