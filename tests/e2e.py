@@ -151,7 +151,6 @@ def answer(route):
     # BL-072, BL-085: /refine, /work and /release as workflows, each started only by a press
     stores = {k: mock.setdefault(k, {'runs': [], 'dispatches': 0}) for k in ('refine', 'work', 'release')}
     first = {'refine': 900, 'work': 1900, 'release': 2900}
-    titles = {'refine': 'Refine report', 'work': 'Work report', 'release': 'Release report'}
     m = re.match(re.escape(base) + r'/actions/workflows/(refine|work|release)\.yml/(dispatches|runs)$', path)
     if m:
         kind, what = m.groups(); rf = stores[kind]
@@ -167,10 +166,13 @@ def answer(route):
     if m:
         r = next((r for _, r in every if r['id'] == int(m.group(1))), None)
         return send(200, {'jobs': [{'id': r['id'] * 10, 'steps': r['steps']}] if r else []})
-    m = re.match(re.escape(base) + r'/check-runs/(\d+)/annotations$', path)
+    if '/check-runs/' in path: return send(403, {'message': 'Resource not accessible by personal access token'})  # as GitHub does for every fine-grained token
+    m = re.match(re.escape(base) + r'/contents/run-reports/(\d+)-1\.md$', path)
     if m:
-        k, r = next(((k, r) for k, r in every if r['id'] * 10 == int(m.group(1))), (None, None))
-        return send(200, [{'title': titles[k], 'message': r['report']}] if r and r['report'] else [])
+        r = next((r for _, r in every if r['id'] == int(m.group(1))), None)
+        if mock.get('report_status'): return send(mock['report_status'], {'message': 'refused'})
+        if not r or not r['report'] or qs.get('ref') != ['run-reports']: return send(404, {'message': 'Not Found'})
+        return send(200, r['report'], 'application/vnd.github.raw+json')
     if path == base + '/contents/server/metrics-key.json':
         return send(200, json.dumps({**KEY, 'key': phone.get('repo_key', KEY['key'])}), 'application/vnd.github.raw+json')
     if path == base + '/contents/docs/backlog/backlog.json':
@@ -1022,6 +1024,16 @@ def run_refine(b):
     check('BL-072 at the end the short report, as text, never HTML', page.inner_text('#refine-report') == 'Applied 3 answers.\n<b>BL-090</b> planned.' and page.locator('#refine-report b').count() == 0, page.inner_text('#refine-report'))
     check('BL-072 and a link to the run', page.get_attribute('#refine-link', 'href') == run['html_url'] and page.get_attribute('#refine-bar', 'aria-valuenow') == '100')
     check('BL-072 after it ended the button works again', not page.is_disabled('#refine-btn') and 'Refine (' in page.inner_text('#refine-btn'))
+    # Q-316: a report that GitHub refuses never hides that the run ended
+    mock['report_status'] = 403
+    page.click('#refine-btn'); page.wait_for_function("document.querySelector('#refine-btn').disabled")
+    page.clock.run_for(6000); page.wait_for_selector('#refine-bar')
+    rf['runs'][-1].update(status='completed', conclusion='success', report='hidden')
+    page.clock.run_for(6000); page.wait_for_selector('#refine-no-report')
+    check('BL-072 a refused report (403): the run still ends, the button works, no error', not page.is_disabled('#refine-btn') and 'finished' in page.inner_text('#refine-status')
+          and page.locator('#refine-error').count() == 0 and page.get_attribute('#refine-link', 'href') == rf['runs'][-1]['html_url'], page.inner_text('#refine-box'))
+    check('BL-072 the annotations of a run, closed to every fine-grained token, are never asked', not any('/check-runs/' in u for u in mock['requests']))
+    mock['report_status'] = None
     hosts = {re.match(r'https?://([^/]+)', u).group(1) for u in mock['requests']}
     check('BL-072 runs are started only through api.github.com', hosts <= {'api.github.com', 'idp-tracker.g0fin.workers.dev'}, hosts)
     # BL-079: a check can be left to the agent without marking it failed
