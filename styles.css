@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.25.2 */
+/* factory-dashboard-v1.26.0 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -360,3 +360,15 @@ button.primary[disabled] { opacity: .5; cursor: not-allowed; }
 .new-pill { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.5;
   background: var(--accent); color: #fff; vertical-align: middle; }
 .questions li.is-new { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
+
+/* BL-090: a new version of the dashboard; the bar leaves room for the round + */
+.update-bar { position: fixed; z-index: 19; left: max(18px, env(safe-area-inset-left)); right: calc(max(18px, env(safe-area-inset-right)) + 70px); bottom: max(18px, env(safe-area-inset-bottom)); max-width: 420px; margin: 0 auto; display: flex; align-items: center; gap: 8px; }
+.update-bar.show { min-height: 58px; padding: 7px 7px 7px 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--raised); box-shadow: 0 6px 20px rgba(0, 0, 0, .3); }
+.update-bar:not(.show) button { display: none; }
+.update-bar p { flex: 1; min-width: 0; font-size: .9rem; font-weight: 600; }
+.update-bar .icon-btn { background: transparent; flex: none; }
+.update-bar button:disabled, .update-row button:disabled { opacity: .5; }
+.has-update-bar .shell { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+.update-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.update-row button:not(.primary) { background: var(--raised); }
+.update-row button { padding: 8px 14px; border-radius: 10px; border: 0; font-weight: 600; }

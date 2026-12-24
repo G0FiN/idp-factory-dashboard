@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.25.2 */
+/* factory-dashboard-v1.26.0 */
 (function () {
   'use strict';
 
-  const VERSION = '1.25.2';
+  const VERSION = '1.26.0';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -1059,6 +1059,19 @@
     showTokenView('The token was removed from this device.');
   }
 
+  // BL-090: what is typed but not sent survives the press on Update (kept only until the page is back)
+  const DRAFTS_KEY = 'idp_factory_dashboard_drafts_v1';
+  function keepDrafts() {
+    try { sessionStorage.setItem(DRAFTS_KEY, JSON.stringify({ drafts: [...drafts], idea: !$('idea-panel').hidden })); } catch (e) { /* no storage: nothing to keep it in */ }
+  }
+  function takeDrafts() {
+    let kept = null;
+    try { kept = JSON.parse(sessionStorage.getItem(DRAFTS_KEY)); sessionStorage.removeItem(DRAFTS_KEY); } catch (e) { /* unreadable: start empty */ }
+    if (!kept || !Array.isArray(kept.drafts)) return false;
+    for (const [id, d] of kept.drafts) drafts.set(id, d);
+    return !!kept.idea;
+  }
+
   function start() {
     for (const id of ['repo-name', 'repo-name-2', 'repo-name-3']) $(id).textContent = GitHub.REPO;
     $('version').textContent = VERSION;
@@ -1088,12 +1101,15 @@
     window.addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (state.raw && !$('throughput').hidden) renderThroughput(data()); serverPage.redraw(); database.redraw(); infrastructure.redraw(); }, 200); });
 
     window.addEventListener('online', () => flush());
+    window.addEventListener('dashboard-update', keepDrafts);
     state.token = localStorage.getItem(TOKEN_KEY);
     if (!state.token) { showTokenView(); return; }
     loadOutbox();
+    const ideaOpen = takeDrafts();
     restore();
     showTab(currentTab());
     render();
+    if (ideaOpen) openIdea();
     refresh();
   }
 
