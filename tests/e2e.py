@@ -1234,7 +1234,10 @@ def run_updates(b):
         check('BL-090 the bar leaves the round + free and fits a phone', box['x'] + box['width'] <= fab['x'] and box['x'] >= 0 and page.evaluate('document.documentElement.scrollWidth') <= 390, (box, fab))
         page.click('#update-bar-dismiss'); asked(lambda: page.click('#refresh'))
         check('BL-090 the cross hides the bar for that version', not bar())
-        publish('91.0.0'); asked(lambda: page.clock.run_for(31 * 60000))
+        publish('91.0.0'); page.clock.run_for(29 * 60000)
+        for _ in range(30):  # small steps: one long jump would also pass the check's own 8 second limit before the answer comes
+            if bar(): break
+            page.clock.run_for(3000); page.wait_for_timeout(300)
         check('BL-090 a still newer version shows it again by itself within 30 minutes', bar())
         page.wait_for_timeout(1200)
         check('BL-090 nothing loads by itself without a press', page.evaluate('window.DASHBOARD_VERSION') == VERSION)
