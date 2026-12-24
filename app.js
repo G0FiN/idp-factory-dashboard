@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.25.0 */
+/* factory-dashboard-v1.25.1 */
 (function () {
   'use strict';
 
-  const VERSION = '1.25.0';
+  const VERSION = '1.25.1';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -771,6 +771,8 @@
       if (r.status === 'completed' && x.info.report) {
         const pre = h('pre', { class: 'refine-report', id: `${kind}-report` }, x.info.report);
         box.append(kind === 'refine' ? pre : h('details', { class: 'run-report' }, h('summary', null, 'Report'), pre));
+      } else if (r.status === 'completed') {
+        box.append(h('p', { class: 'muted small', id: `${kind}-no-report` }, 'The report is not here; "Open the run" has it.'));
       }
     }
     if (x.error) box.append(h('p', { class: 'form-error', id: `${kind}-error` }, x.error));
@@ -788,7 +790,7 @@
       // Starting: wait for a run newer than the one before the press (at most a minute)
       if (x.starting && (!info.run || (x.before && info.run.id === x.before))) {
         if (Date.now() - x.starting > 60000) { x.starting = 0; x.error = 'GitHub did not start the run. Press again in a minute.'; }
-      } else { x.starting = 0; x.info = info; }
+      } else { x.starting = 0; x.info = info; x.error = null; }
     } catch (e) {
       if (!e.offline) x.error = e.message;
     }
