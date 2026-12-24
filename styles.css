@@ -1,4 +1,4 @@
-/* factory-dashboard-v1.25.1 */
+/* factory-dashboard-v1.25.2 */
 /* Dark by default, like IDP Tracker; light follows the system setting */
 :root {
   color-scheme: dark;
@@ -287,7 +287,15 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .refine-box #refine-status { margin: 8px 0 0; }
 .refine-bar { margin-top: 10px; height: 8px; border-radius: 4px; background: var(--border, rgba(127,127,127,.25)); overflow: hidden; }
 .refine-bar span { display: block; height: 100%; background: var(--accent, #4f8cff); transition: width .3s; }
-.refine-report { margin: 10px 0 0; white-space: pre-wrap; font: inherit; font-size: .9rem; max-height: 50vh; overflow: auto; }
+.run-ok { color: var(--c-throughput); font-weight: 600; }
+.run-bad { color: var(--critical); font-weight: 600; }
+.run-report { margin-top: 6px; font-size: .9rem; max-width: 75ch; overflow-wrap: anywhere; }
+.run-report p { white-space: pre-line; }
+.run-report summary { cursor: pointer; width: fit-content; padding: 6px 0; font-size: .85rem; color: var(--muted); }
+.report-body { display: grid; gap: 8px; padding: 4px 0 4px 12px; border-left: 2px solid var(--border); }
+.report-body ul { padding-left: 18px; display: grid; gap: 6px; }
+.report-body .report-head { font-weight: 600; margin-top: 4px; }
+.run-report code { background: var(--raised); border-radius: 4px; padding: 1px 4px; }
 .check-test { display: block; margin-top: 2px; font-size: .8rem; color: var(--muted); }
 .home-card .count { display: none; } /* BL-076: the red mark carries the number */
 .group-count { display: inline-block; min-width: 1.6em; margin-left: 4px; padding: 0 7px; border-radius: 999px; background: var(--raised); color: var(--muted); font-size: .8rem; text-align: center; } /* BL-078 */
@@ -333,8 +341,7 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .run-box.compact .muted { font-size: .8rem; margin: 6px 0 0; }
 .run-box.compact .refine-bar { margin-top: 8px; height: 6px; }
 .run-box .run-hint { margin: 6px 0 0; }
-.run-report summary { cursor: pointer; font-size: .85rem; color: var(--muted); margin-top: 6px; }
-.run-report .refine-report { max-height: 40vh; font-size: .8rem; }
+.run-box.compact .run-report { font-size: .8rem; margin-top: 2px; }
 button.primary[disabled] { opacity: .5; cursor: not-allowed; }
 /* BL-086: ideas waiting for /refine in the Intake column */
 .card.idea-intake { border-style: dashed; }

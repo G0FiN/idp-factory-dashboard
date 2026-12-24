@@ -1,8 +1,8 @@
-/* factory-dashboard-v1.25.1 */
+/* factory-dashboard-v1.25.2 */
 (function () {
   'use strict';
 
-  const VERSION = '1.25.1';
+  const VERSION = '1.25.2';
   window.DASHBOARD_VERSION = VERSION;
   const TOKEN_KEY = 'idp_factory_dashboard_token_v1';
   const DATA_KEY = 'idp_factory_dashboard_data_v1';
@@ -720,7 +720,7 @@
   // BL-072, BL-085: /refine, /work and /release on GitHub Actions: one press starts one run, one run at a time of the three;
   // the bar follows the run's steps; the report at the end. Refine sits on Waiting for you, Work and Release on the Conveyor.
   const RUN_KINDS = ['refine', 'work', 'release'];
-  const runs = Object.fromEntries(RUN_KINDS.map((k) => [k, { info: null, starting: 0, error: null, timer: null, before: null }]));
+  const runs = Object.fromEntries(RUN_KINDS.map((k) => [k, { info: null, starting: 0, error: null, timer: null, before: null, open: false }]));
   let runsAsked = false;
   const RUNNING = ['queued', 'in_progress', 'waiting', 'requested', 'pending'];
   function running(kind) {
@@ -740,6 +740,43 @@
     const n = stages['ready-for-release'].length;
     return { label: 'Release', empty: n ? null : 'Nothing is Ready for release' };
   }
+  // The report is Markdown from the repository: shown as elements with text only, never as HTML
+  function inline(text) {
+    return String(text).split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https:\/\/[^\s)]+\))/).filter(Boolean).map((t) => {
+      const link = /^\[([^\]]+)\]\((https:\/\/[^\s)]+)\)$/.exec(t);
+      if (link) return h('a', { href: link[2], target: '_blank', rel: 'noopener' }, link[1]);
+      if (/^\*\*[^*]+\*\*$/.test(t)) return h('strong', null, ...inline(t.slice(2, -2)));
+      if (/^`[^`]+`$/.test(t)) return h('code', null, t.slice(1, -1));
+      return t;
+    });
+  }
+  function reportBlocks(text) {
+    const out = []; let list = null, para = null;
+    for (const line of String(text).split(/\r?\n/)) {
+      const item = /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(line), head = /^#{1,6}\s+(.*)$/.exec(line) || /^\*\*([^*]+)\*\*:?\s*$/.exec(line);
+      if (!line.trim()) { list = para = null; continue; }
+      if (item) { if (!list) { list = h('ul'); out.push(list); } list.append(h('li', null, ...inline(item[1]))); para = null; continue; }
+      list = null;
+      if (head) { out.push(h('p', { class: 'report-head' }, ...inline(head[1]))); para = null; continue; }
+      if (para) para.append('\n', ...inline(line)); else { para = h('p', null, ...inline(line)); out.push(para); }
+    }
+    return out;
+  }
+  // A run that ended: one line with how it went, the report's first paragraph, the rest folded
+  function runResult(box, kind, x, link, end, took) {
+    const r = x.info.run, ok = r.conclusion === 'success';
+    box.append(h('p', { class: 'muted run-end', id: `${kind}-status` },
+      h('span', { class: ok ? 'run-ok' : 'run-bad' }, ok ? '\u2713 Finished' : `Ended: ${r.conclusion || 'unknown'}`),
+      Number.isFinite(end) ? ` ${ago(end)}` : null, took === null ? null : ` \u00b7 took ${took < 1 ? 'under a minute' : plural(took, 'minute')}`, ' \u00b7 ', link));
+    if (!x.info.report) { box.append(h('p', { class: 'muted small', id: `${kind}-no-report` }, 'The report is not here; "Open the run" has it.')); return; }
+    const blocks = reportBlocks(x.info.report), report = h('div', { class: 'run-report', id: `${kind}-report` });
+    if (kind === 'refine' && blocks.length && blocks[0].tagName === 'P') report.append(blocks.shift());
+    if (blocks.length) {
+      report.append(h('details', { open: x.open ? '' : null, ontoggle: (e) => { x.open = e.target.open; } },
+        h('summary', null, kind === 'refine' ? 'Details' : 'Report'), h('div', { class: 'report-body' }, ...blocks)));
+    }
+    box.append(report);
+  }
   function runBox(kind, view) {
     const x = runs[kind];
     const box = h('section', { id: `${kind}-box`, class: 'refine-box run-box' + (kind === 'refine' ? '' : ' compact'), 'data-run': kind });
@@ -755,24 +792,19 @@
     if (x.starting) {
       box.append(h('p', { class: 'muted', id: `${kind}-status` }, 'Starting\u2026'));
     } else if (r) {
-      const steps = x.info.steps || [];
-      const done = steps.filter((s) => s.status === 'completed').length;
-      const pct = r.status === 'completed' ? 100 : steps.length ? Math.round(done / steps.length * 100) : 0;
-      const since = Date.parse(r.started || r.created);
-      const mins = Number.isFinite(since) ? Math.max(0, Math.round((Date.now() - since) / 60000)) : 0;
-      const current = steps.find((s) => s.status === 'in_progress');
-      const what = r.status === 'completed'
-        ? (r.conclusion === 'success' ? `Last ${NAMES[kind]} finished` : `Last ${NAMES[kind]} ended: ${r.conclusion || 'unknown'}`)
-        : r.status === 'queued' ? 'Queued on GitHub' : current ? `Running: ${current.name}` : 'Running';
-      const fill = h('span'); fill.style.width = pct + '%'; // a property, not a style attribute: the CSP allows it
-      box.append(h('div', { class: 'refine-bar', id: `${kind}-bar`, role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, fill));
-      box.append(h('p', { class: 'muted', id: `${kind}-status` }, `${what} \u00b7 ${plural(mins, 'minute')}`, ' \u00b7 ',
-        h('a', { href: r.url, target: '_blank', rel: 'noopener', id: `${kind}-link` }, 'Open the run')));
-      if (r.status === 'completed' && x.info.report) {
-        const pre = h('pre', { class: 'refine-report', id: `${kind}-report` }, x.info.report);
-        box.append(kind === 'refine' ? pre : h('details', { class: 'run-report' }, h('summary', null, 'Report'), pre));
-      } else if (r.status === 'completed') {
-        box.append(h('p', { class: 'muted small', id: `${kind}-no-report` }, 'The report is not here; "Open the run" has it.'));
+      const link = h('a', { href: r.url, target: '_blank', rel: 'noopener', id: `${kind}-link` }, 'Open the run');
+      const since = Date.parse(r.started || r.created), end = Date.parse(r.ended);
+      const minutes = (ms) => Number.isFinite(ms) ? Math.max(0, Math.round(ms / 60000)) : 0;
+      if (r.status === 'completed') runResult(box, kind, x, link, end, Number.isFinite(end) ? minutes(end - since) : null);
+      else {
+        const steps = x.info.steps || [];
+        const done = steps.filter((s) => s.status === 'completed').length;
+        const pct = steps.length ? Math.round(done / steps.length * 100) : 0;
+        const current = steps.find((s) => s.status === 'in_progress');
+        const what = r.status === 'queued' ? 'Queued on GitHub' : current ? `Running: ${current.name}` : 'Running';
+        const fill = h('span'); fill.style.width = pct + '%'; // a property, not a style attribute: the CSP allows it
+        box.append(h('div', { class: 'refine-bar', id: `${kind}-bar`, role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, fill));
+        box.append(h('p', { class: 'muted', id: `${kind}-status` }, `${what} \u00b7 ${plural(minutes(Date.now() - since), 'minute')}`, ' \u00b7 ', link));
       }
     }
     if (x.error) box.append(h('p', { class: 'form-error', id: `${kind}-error` }, x.error));
