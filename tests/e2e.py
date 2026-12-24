@@ -239,16 +239,16 @@ SCHEMA = [{'name': 'app', 'file': 'idp.db', 'size': 36920, 'tables': [
     {'name': 'items', 'about': '<img src=x onerror=alert(1)>', 'rows': 13, 'columns': [col('user_id', True), col('env', True, 'environments'), col('id', True)] + [col(f'c{i}') for i in range(10)]}]},
     {'name': 'metrics', 'file': 'metrics.db', 'size': 9e6, 'tables': [{'name': 'samples', 'about': 'Measurements', 'rows': 43000, 'columns': [col('at', True)]}]}]
 
-def serve():
+def serve(folder=None, port=None):
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a): pass
-    handler = functools.partial(Quiet, directory=os.getcwd())
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), handler); server.daemon_threads = True
+    handler = functools.partial(Quiet, directory=folder or os.getcwd())
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT if port is None else port), handler); server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
 
-def open_page(b, sw=False, token=None, csp=False, tab='#conveyor'):
+def open_page(b, sw=False, token=None, csp=False, tab='#conveyor', app=None):
     # The checks evaluate scripts, which the page's own Content-Security-Policy forbids; one run keeps it (csp=True)
     ctx = b.new_context(viewport={'width': 390, 'height': 844}, service_workers='allow' if sw else 'block', bypass_csp=not csp)
     ctx.route('https://api.github.com/**', answer)
@@ -257,7 +257,7 @@ def open_page(b, sw=False, token=None, csp=False, tab='#conveyor'):
     page.clock.install(time=NOW)
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
-    page.goto(APP + tab)   # most checks start on the Conveyor; without a tab the dashboard opens on Waiting for you (BL-039)
+    page.goto((app or APP) + tab)   # most checks start on the Conveyor; without a tab the dashboard opens on Waiting for you (BL-039)
     if token:
         page.fill('#token-input', token); page.click('#token-form button')
         page.wait_for_selector('#conveyor .card')
@@ -1070,7 +1070,7 @@ for line in [l for l in unit.stdout.splitlines() if l.startswith(('PASS ', 'FAIL
 check('BL-056 the model checks ran to their end', unit.returncode == 0 and unit.stdout.strip().endswith('checks passed'), unit.stderr[-300:])
 
 # BL-051: every file the page loads carries the current version, so a new version never mixes with an old one
-loaded = ['styles.css', 'model.js', 'github.js', 'metrics.js', 'incidents.js', 'database.js', 'infrastructure.js', 'app.js', 'sw.js']
+loaded = ['styles.css', 'model.js', 'github.js', 'metrics.js', 'incidents.js', 'database.js', 'infrastructure.js', 'app.js', 'updates.js', 'sw.js']
 index, sw = open('index.html').read(), open('sw.js').read()
 wrong = [f for f in loaded if not open(f).readline().startswith(f'/* factory-dashboard-v{VERSION} */')]
 check('BL-051 every loaded file starts with the current version line', not wrong, wrong)
@@ -1201,6 +1201,60 @@ def run_infrastructure(b):
     check('BL-066 no script fails', not errors, errors)
     ctx.close()
 
+def run_updates(b):
+    """BL-090: a new version is offered and taken, with the real service worker, on a copy of the dashboard that gets published anew."""
+    import shutil, tempfile
+    files = ['index.html', *loaded]
+    mock['repo'] = actions_repo(); mock['puts'] = []; phone.update(down=False, key='metrics-key', change={}, incidents=[]); phone.pop('repo_key', None); phone.pop('status', None)
+    with tempfile.TemporaryDirectory() as tmp:
+        site = os.path.join(tmp, 'site'); shutil.copytree('.', site, ignore=shutil.ignore_patterns('.git', 'tests', '.claude'))
+        now = [VERSION]
+        def publish(version):
+            for f in files:
+                path = os.path.join(site, f); text = open(path, encoding='utf-8').read(); open(path, 'w', encoding='utf-8').write(text.replace(now[0], version))
+            now[0] = version
+        web = serve(site, 0); app = f'http://127.0.0.1:{web.server_address[1]}/'
+        ctx, page, errors = open_page(b, sw=True, token='good', app=app)
+        page.evaluate('navigator.serviceWorker.ready.then(() => true)'); page.reload(); page.wait_for_function('navigator.serviceWorker.controller !== null')
+        bar = lambda: page.is_visible('#update-bar-btn')
+        def asked(act):
+            with page.expect_response(lambda r: 'index.html?check=' in r.url): act()
+            page.wait_for_timeout(150)
+        asked(lambda: page.click('#refresh'))
+        check('BL-090 no bar on the latest version', not bar())
+        page.click('#settings-btn'); asked(lambda: page.click('#update-check'))
+        check('BL-090 Settings says that the version is the latest', page.inner_text('#update-result') == 'You have the latest version.' and not page.is_visible('#update-install'), page.inner_text('#settings'))
+        page.click('#settings-close')
+        publish('0.9.0'); asked(lambda: page.click('#refresh'))
+        check('BL-090 a lower version is never offered', not bar())
+        publish('90.0.0'); tab(page, 'waiting')
+        asked(lambda: page.click('#refresh'))
+        check('BL-090 a press on refresh shows "New version available" with Update', bar() and page.inner_text('#update-bar-text') == 'New version available')
+        box, fab = page.locator('#update-bar').bounding_box(), page.locator('#idea-fab').bounding_box()
+        check('BL-090 the bar leaves the round + free and fits a phone', box['x'] + box['width'] <= fab['x'] and box['x'] >= 0 and page.evaluate('document.documentElement.scrollWidth') <= 390, (box, fab))
+        page.click('#update-bar-dismiss'); asked(lambda: page.click('#refresh'))
+        check('BL-090 the cross hides the bar for that version', not bar())
+        publish('91.0.0'); asked(lambda: page.clock.run_for(31 * 60000))
+        check('BL-090 a still newer version shows it again by itself within 30 minutes', bar())
+        page.wait_for_timeout(1200)
+        check('BL-090 nothing loads by itself without a press', page.evaluate('window.DASHBOARD_VERSION') == VERSION)
+        unfold_all(page); buttons(page, 'Q-006').locator('button', has_text='Answer').click(); page.fill('#waiting .q-actions[data-q="Q-006"] textarea', 'Half an answer')
+        page.click('#idea-fab'); page.fill('#idea-panel textarea', 'Half an idea')
+        page.click('#update-bar-btn'); page.wait_for_function("window.DASHBOARD_VERSION === '91.0.0'"); page.wait_for_selector('#idea-panel textarea')
+        check('BL-090 Update loads the new version, on the same page, still signed in, the bar gone', not bar() and page.evaluate('location.hash') == '#waiting' and page.is_visible('#waiting') and page.text_content('#version') == '91.0.0')
+        check('BL-090 a half-typed answer and idea are still there', page.input_value('#waiting .q-actions[data-q="Q-006"] textarea') == 'Half an answer' and page.input_value('#idea-panel textarea') == 'Half an idea')
+        check('BL-090 nothing typed stays behind in the browser\'s storage, nothing was sent', page.evaluate('sessionStorage.length') == 0 and not mock['puts'])
+        page.keyboard.press('Escape'); page.click('#settings-btn')
+        publish('92.0.0'); asked(lambda: page.click('#update-check'))
+        check('BL-090 Settings offers the newer version', page.inner_text('#update-result') == 'Version 92.0.0 is available.' and page.is_visible('#update-install') and not page.is_visible('#update-check'))
+        page.click('#update-install'); page.wait_for_function("window.DASHBOARD_VERSION === '92.0.0'")
+        check('BL-090 Update in Settings loads it', page.text_content('#version') == '92.0.0')
+        web.shutdown(); web.server_close()
+        page.click('#settings-btn'); page.click('#update-check'); page.wait_for_function("document.querySelector('#update-result').textContent.startsWith('No connection')")
+        check('BL-090 without a connection Settings says so', page.inner_text('#update-result') == 'No connection. Try again later.')
+        check('BL-090 no script fails', not errors, errors)
+        ctx.close()
+
 server = serve()
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -1209,6 +1263,7 @@ with sync_playwright() as p:
         run_server(browser)
         run_incidents(browser)
         run_infrastructure(browser)
+        run_updates(browser)
     except Exception as e:
         check('the run finished', False, repr(e)); print(str(e)[:3000])
     browser.close()

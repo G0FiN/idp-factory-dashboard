@@ -48,6 +48,9 @@ The source repository is private, so the dashboard asks for your own fine-graine
 
 Note: GitHub Pages sites of one account share the origin `g0fin.github.io`, so other Pages sites of this account (IDP Tracker itself) could read the token from local storage. All of them are your own code.
 
+## Updates
+When a new version is published while the dashboard is open, a bar says "New version available" with **Update** (BL-090): after a press on refresh, on coming back to the window, or within 30 minutes. **Settings, Check for updates** asks at once. The page loads again only by a press on Update; what is typed but not sent is kept.
+
 ## Development
 Plain HTML, CSS and JavaScript, no build step and no libraries.
 

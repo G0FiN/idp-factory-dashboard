@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="styles.css?v=1.25.2">
+  <link rel="stylesheet" href="styles.css?v=1.26.0">
 </head>
 <body>
   <div id="progress-line" class="progress-line" role="progressbar" aria-label="Refreshing" hidden><span></span></div>
@@ -76,7 +76,12 @@
       <section id="settings" class="panel" hidden>
         <h2>Settings</h2>
         <p>Repository: <strong id="repo-name-3"></strong></p>
-        <p class="muted">Version <span id="version"></span></p>
+        <div class="update-row">
+          <p class="muted">Version <span id="version"></span></p>
+          <button id="update-check" type="button">Check for updates</button>
+          <button id="update-install" class="primary" type="button" hidden>Update</button>
+          <p id="update-result" class="muted" role="status"></p>
+        </div>
         <button class="danger" id="forget" type="button">Forget token</button>
         <p class="muted">Removes the token and the saved data from this device. To stop the token everywhere, revoke it on GitHub.</p>
         <button id="settings-close" type="button">Back</button>
@@ -90,6 +95,13 @@
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
   </button>
 
+  <!-- BL-090: a version that came out while the dashboard is open -->
+  <div id="update-bar" class="update-bar">
+    <p id="update-bar-text" role="status"></p>
+    <button id="update-bar-btn" class="primary" type="button">Update</button>
+    <button id="update-bar-dismiss" class="icon-btn" type="button" aria-label="Dismiss"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+
   <dialog id="details" aria-labelledby="details-title">
     <div class="dialog-body">
       <h2 id="details-title"></h2>
@@ -99,12 +111,13 @@
   </dialog>
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
-  <script src="model.js?v=1.25.2"></script>
-  <script src="github.js?v=1.25.2"></script>
-  <script src="metrics.js?v=1.25.2"></script>
-  <script src="incidents.js?v=1.25.2"></script>
-  <script src="database.js?v=1.25.2"></script>
-  <script src="infrastructure.js?v=1.25.2"></script>
-  <script src="app.js?v=1.25.2"></script>
+  <script src="model.js?v=1.26.0"></script>
+  <script src="github.js?v=1.26.0"></script>
+  <script src="metrics.js?v=1.26.0"></script>
+  <script src="incidents.js?v=1.26.0"></script>
+  <script src="database.js?v=1.26.0"></script>
+  <script src="infrastructure.js?v=1.26.0"></script>
+  <script src="app.js?v=1.26.0"></script>
+  <script src="updates.js?v=1.26.0"></script>
 </body>
 </html>
